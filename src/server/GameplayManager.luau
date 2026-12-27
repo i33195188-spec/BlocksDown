@@ -16,7 +16,7 @@ local SPRINT_WALK_SPEED = 26
 local CROUCH_WALK_SPEED = 10
 local MAX_FUEL = 100
 local FUEL_CONSUMPTION = 24
-local FUEL_RECHARGE = 45
+local FUEL_RECHARGE = 60
 
 local playerStates = {}
 local characterConnections = {}
@@ -60,7 +60,6 @@ local function getPlayerState(player)
 			Sprint = false,
 			Crouch = false,
 			Grounded = false,
-			JetpackForce = nil,
 			LastPosition = nil,
 			JetpackTimeAccum = 0,
 			JetpackDistanceAccum = 0,
@@ -76,13 +75,7 @@ local function getPlayerState(player)
 end
 
 
-local function removeJetpackForce(state)
-	if state.JetpackForce then
-		pcall(function()
-			state.JetpackForce:Destroy()
-		end)
-		state.JetpackForce = nil
-	end
+local function stopJetpack(state)
 	state.Jetpack = false
 end
 
@@ -156,7 +149,7 @@ local function updateMovement(player, deltaTime)
 	local state = getPlayerState(player)
 	local character = player.Character
 	if not character then
-		removeJetpackForce(state)
+		stopJetpack(state)
 		return
 	end
 	if state.Character ~= character then
@@ -175,17 +168,9 @@ local function updateMovement(player, deltaTime)
 	local jetpackStarted = canJetpack and not state.Jetpack
 
 	if canJetpack then
-		if not state.JetpackForce then
-			local velocity = Instance.new("LinearVelocity")
-			velocity.Name = "BlocksDownJetpack"
-			velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-			velocity.MaxForce = math.huge
-			velocity.RelativeTo = Enum.ActuationRelativeTo.World
-			velocity.Parent = root
-			state.JetpackForce = velocity
-		end
-		local moveDirection = humanoid.MoveDirection
-		state.JetpackForce.VectorVelocity = Vector3.new(moveDirection.X * 22, 35, moveDirection.Z * 22)
+		-- Прямая вертикальная скорость без констрейнтов: гарантированный подъём.
+		local vel = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(vel.X, 42, vel.Z)
 		state.Jetpack = true
 		state.Fuel = math.max(0, state.Fuel - FUEL_CONSUMPTION * deltaTime)
 		state.JetpackTimeAccum += deltaTime
@@ -196,7 +181,7 @@ local function updateMovement(player, deltaTime)
 			end
 		end
 	else
-		removeJetpackForce(state)
+		stopJetpack(state)
 	end
 	if jetpackStarted then
 		NPCManager.notify("Jetpack", root.Position, player)
@@ -235,7 +220,7 @@ end
 
 local function resetPlayer(player)
 	local state = getPlayerState(player)
-	removeJetpackForce(state)
+	stopJetpack(state)
 	state.Fuel = MAX_FUEL
 	state.JetpackHeld = false
 	state.Sprint = false
@@ -318,7 +303,7 @@ function GameplayManager.setup()
 	Players.PlayerRemoving:Connect(function(player)
 		local state = playerStates[player]
 		if state then
-			removeJetpackForce(state)
+			stopJetpack(state)
 		end
 		if characterConnections[player] then
 			characterConnections[player]:Disconnect()

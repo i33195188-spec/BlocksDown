@@ -199,7 +199,7 @@ function CameraController.enterFirstPerson()
 	end
 	isInGame = true
 	stopOrbit()
-	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	setCharacterTransparency(character, 1)
 
 	-- Плавный переход (Lerp) камеры из орбиты к голове персонажа.

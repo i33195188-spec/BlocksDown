@@ -4,6 +4,8 @@ local TweenService = game:GetService("TweenService")
 
 local Theme = require(script.Parent.Theme)
 
+local HAMMER_DELAY = 0.4
+
 local MenuShowcase = {}
 
 
@@ -82,8 +84,8 @@ local function createCrack(parent)
 		local gradient = Instance.new("UIGradient")
 		gradient.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Theme.Colors.Accent),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 245, 170)),
-			ColorSequenceKeypoint.new(1, Theme.Colors.Accent),
+			ColorSequenceKeypoint.new(0.5, Theme.Colors.AccentLight),
+			ColorSequenceKeypoint.new(1, Theme.Colors.AccentDeep),
 		})
 		gradient.Parent = segment
 		local stroke = Instance.new("UIStroke")
@@ -156,6 +158,12 @@ function MenuShowcase.create(parent, shakeTarget)
 			return
 		end
 		playing = true
+		-- Сначала зритель видит целое название, затем молот влетает с размахом.
+		task.wait(HAMMER_DELAY)
+		if not parent.Parent or (shakeTarget and not shakeTarget.Visible) then
+			playing = false
+			return
+		end
 		local baseWindowPosition = shakeTarget and shakeTarget.Position or nil
 		hammer.Visible = true
 		hammer.Position = UDim2.fromOffset(-230, 25)
@@ -167,7 +175,7 @@ function MenuShowcase.create(parent, shakeTarget)
 		end
 		Theme.playUiSound("Click", 0.18)
 		TweenService:Create(hammer, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-			Position = UDim2.fromOffset(150, 35),
+			Position = UDim2.fromOffset(70, 35),
 			Rotation = 18,
 		}):Play()
 		task.wait(0.42)
@@ -176,7 +184,7 @@ function MenuShowcase.create(parent, shakeTarget)
 			return
 		end
 		Theme.playUiSound("Error", 0.32)
-		spawnSparks(parent, UDim2.fromOffset(265, 76))
+		spawnSparks(parent, UDim2.fromOffset(210, 82))
 		if shakeTarget and baseWindowPosition then
 			shakeWindow(shakeTarget, baseWindowPosition)
 		end

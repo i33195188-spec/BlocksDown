@@ -1,4 +1,4 @@
--- Игровой HUD: кнопки окон, подсказки клавиш и шкала топлива джетпака.
+-- Игровой HUD: компактные подсказки, кнопки окон и шкала топлива джетпака.
 
 local Theme = require(script.Parent.Theme)
 local AchievementsWindow = require(script.Parent.AchievementsWindow)
@@ -11,10 +11,9 @@ function GameHud.create(player)
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BlocksDownGameHud"
 	screenGui.ResetOnSpawn = false
-	pcall(function()
-		screenGui.IgnoreGuiInset = true
-	end)
+	screenGui.IgnoreGuiInset = true
 	screenGui.DisplayOrder = 80
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
 	local handlers = {}
@@ -29,93 +28,106 @@ function GameHud.create(player)
 	local topRight = Instance.new("Frame")
 	topRight.Name = "TopRightButtons"
 	topRight.BackgroundTransparency = 1
-	topRight.Position = UDim2.new(1, -326, 0, 24)
-	topRight.Size = UDim2.fromOffset(302, 48)
+	topRight.Position = UDim2.new(1, -306, 0, 20)
+	topRight.Size = UDim2.fromOffset(286, 42)
 	topRight.Parent = screenGui
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
 	topLayout.Padding = UDim.new(0, 10)
 	topLayout.Parent = topRight
 
-	local settingsButton = Theme.createButton("НАСТРОЙКИ", UDim2.fromOffset(146, 42), 13)
+	local settingsButton = Theme.createButton("НАСТРОЙКИ", UDim2.fromOffset(138, 38), 12)
 	settingsButton.Parent = topRight
-	local achievementsButton = Theme.createButton("ДОСТИЖЕНИЯ", UDim2.fromOffset(146, 42), 13)
+	local achievementsButton = Theme.createButton("ДОСТИЖЕНИЯ", UDim2.fromOffset(138, 38), 12)
 	achievementsButton.Parent = topRight
 
+	-- Две узкие колонки занимают примерно вдвое меньше места, чем старая панель.
 	local hints = Instance.new("Frame")
 	hints.Name = "ControlsHints"
 	hints.BackgroundColor3 = Theme.Colors.Graphite
-	hints.BackgroundTransparency = 0.22
+	hints.BackgroundTransparency = 0.18
 	hints.BorderSizePixel = 0
-	hints.Position = UDim2.new(1, -234, 1, -188)
-	hints.Size = UDim2.fromOffset(210, 164)
+	hints.Position = UDim2.new(1, -194, 1, -122)
+	hints.Size = UDim2.fromOffset(174, 102)
 	Theme.addCorner(hints, 8)
-	Theme.addStroke(hints, Theme.Colors.Accent, 0.65, 1)
-	Theme.addPanelGradient(hints, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
+	Theme.addSoftShadow(hints)
+	Theme.addPanelGradient(hints, Color3.fromRGB(30, 36, 44), Theme.Colors.Graphite, 90)
+	Theme.addStroke(hints, Theme.Colors.Accent, 0.35, 2)
 	hints.Parent = screenGui
 
-	local hintsTitle = Theme.createLabel("УПРАВЛЕНИЕ", 9, Theme.Colors.Accent, Theme.Fonts.Bold)
+	local hintsAccent = Instance.new("Frame")
+	hintsAccent.BackgroundColor3 = Theme.Colors.Accent
+	hintsAccent.BorderSizePixel = 0
+	hintsAccent.Position = UDim2.fromOffset(10, 0)
+	hintsAccent.Size = UDim2.fromOffset(154, 2)
+	local hintsGradient = Instance.new("UIGradient")
+	hintsGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 165, 0)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 215, 70)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 95, 0)),
+	})
+	hintsGradient.Parent = hintsAccent
+	hintsAccent.Parent = hints
+
+	local hintsTitle = Theme.createLabel("УПРАВЛЕНИЕ", 8, Theme.Colors.Accent, Theme.Fonts.Bold)
 	hintsTitle.AutomaticSize = Enum.AutomaticSize.None
 	hintsTitle.Position = UDim2.fromOffset(10, 6)
-	hintsTitle.Size = UDim2.fromOffset(190, 14)
+	hintsTitle.Size = UDim2.fromOffset(154, 12)
 	hintsTitle.Parent = hints
 
 	local hintRows = {
-		{ "1–4", "Оружие" },
-		{ "ЛКМ/ПКМ(F)", "Действие/C4" },
-		{ "SHIFT", "Бег" },
-		{ "CTRL", "Присесть" },
-		{ "SPACE(удерж.)", "Джетпак" },
-		{ "C", "Время 0.25x" },
-		{ "V", "Стоп времени" },
-		{ "TAB", "Курсор" },
+		{ { "1–4", "Оружие" }, { "SPACE", "Джетпак" } },
+		{ { "ЛКМ", "Действие" }, { "C", "Время 0.25x" } },
+		{ { "ПКМ/F", "C4" }, { "V", "Стоп времени" } },
+		{ { "SHIFT", "Бег" }, { "TAB", "Курсор" } },
+		{ { "CTRL", "Присесть" }, { "M/J", "Окна" } },
 	}
-	for index, row in ipairs(hintRows) do
-		local keyLabel = Theme.createLabel(row[1], 8, Theme.Colors.Accent, Theme.Fonts.Bold)
-		keyLabel.AutomaticSize = Enum.AutomaticSize.None
-		keyLabel.Position = UDim2.fromOffset(10, 24 + (index - 1) * 15)
-		keyLabel.Size = UDim2.fromOffset(82, 13)
-		keyLabel.Parent = hints
-		local actionLabel = Theme.createLabel(row[2], 8, Theme.Colors.TextMuted, Theme.Fonts.Medium)
-		actionLabel.AutomaticSize = Enum.AutomaticSize.None
-		actionLabel.Position = UDim2.fromOffset(96, 24 + (index - 1) * 15)
-		actionLabel.Size = UDim2.fromOffset(104, 13)
-		actionLabel.Parent = hints
+	for rowIndex, row in ipairs(hintRows) do
+		for columnIndex, hint in ipairs(row) do
+			local x = 10 + (columnIndex - 1) * 82
+			local y = 22 + (rowIndex - 1) * 14
+			local keyLabel = Theme.createLabel(hint[1], 7, Theme.Colors.Accent, Theme.Fonts.Bold)
+			keyLabel.AutomaticSize = Enum.AutomaticSize.None
+			keyLabel.Position = UDim2.fromOffset(x, y)
+			keyLabel.Size = UDim2.fromOffset(34, 12)
+			keyLabel.Parent = hints
+			local actionLabel = Theme.createLabel(hint[2], 7, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+			actionLabel.AutomaticSize = Enum.AutomaticSize.None
+			actionLabel.Position = UDim2.fromOffset(x + 36, y)
+			actionLabel.Size = UDim2.fromOffset(42, 12)
+			actionLabel.Parent = hints
+		end
 	end
-	local hotkeyFooter = Theme.createLabel("M — настройки // J — достижения", 7, Theme.Colors.TextMuted, Theme.Fonts.Medium)
-	hotkeyFooter.AutomaticSize = Enum.AutomaticSize.None
-	hotkeyFooter.Position = UDim2.fromOffset(10, 146)
-	hotkeyFooter.Size = UDim2.fromOffset(190, 12)
-	hotkeyFooter.Parent = hints
 
 	local fuelFrame = Instance.new("Frame")
 	fuelFrame.Name = "JetpackFuel"
 	fuelFrame.BackgroundColor3 = Theme.Colors.Graphite
-	fuelFrame.BackgroundTransparency = 0.22
+	fuelFrame.BackgroundTransparency = 0.18
 	fuelFrame.BorderSizePixel = 0
-	fuelFrame.Position = UDim2.new(0.5, -160, 1, -194)
-	fuelFrame.Size = UDim2.fromOffset(320, 54)
+	fuelFrame.Position = UDim2.new(0.5, -140, 1, -166)
+	fuelFrame.Size = UDim2.fromOffset(280, 46)
 	Theme.addCorner(fuelFrame, 9)
-	Theme.addStroke(fuelFrame, Theme.Colors.Accent, 0.65, 1)
-	Theme.addPanelGradient(fuelFrame, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
+	Theme.addSoftShadow(fuelFrame)
+	Theme.addPanelGradient(fuelFrame, Color3.fromRGB(30, 36, 44), Theme.Colors.Graphite, 90)
+	Theme.addStroke(fuelFrame, Theme.Colors.Accent, 0.35, 2)
 	fuelFrame.Parent = screenGui
 
-	local fuelLabel = Theme.createLabel("ТОПЛИВО ДЖЕТПАКА: 100%", 12, Theme.Colors.Accent, Theme.Fonts.Bold)
+	local fuelLabel = Theme.createLabel("ТОПЛИВО ДЖЕТПАКА: 100%", 11, Theme.Colors.Accent, Theme.Fonts.Bold)
 	fuelLabel.AutomaticSize = Enum.AutomaticSize.None
-	fuelLabel.Position = UDim2.fromOffset(12, 7)
-	fuelLabel.Size = UDim2.fromOffset(296, 20)
+	fuelLabel.Position = UDim2.fromOffset(12, 6)
+	fuelLabel.Size = UDim2.fromOffset(256, 18)
 	fuelLabel.Parent = fuelFrame
 	local fuelTrack = Instance.new("Frame")
 	fuelTrack.BackgroundColor3 = Theme.Colors.GraphiteLight
 	fuelTrack.BorderSizePixel = 0
-	fuelTrack.Position = UDim2.fromOffset(12, 34)
-	fuelTrack.Size = UDim2.fromOffset(296, 8)
+	fuelTrack.Position = UDim2.fromOffset(12, 30)
+	fuelTrack.Size = UDim2.fromOffset(256, 8)
 	Theme.addCorner(fuelTrack, 4)
 	fuelTrack.Parent = fuelFrame
 	local fuelFill = Instance.new("Frame")
 	fuelFill.BackgroundColor3 = Theme.Colors.Accent
 	fuelFill.BorderSizePixel = 0
-	fuelFill.Size = UDim2.fromOffset(296, 8)
+	fuelFill.Size = UDim2.fromOffset(256, 8)
 	Theme.addCorner(fuelFill, 4)
 	fuelFill.Parent = fuelTrack
 
@@ -136,7 +148,7 @@ function GameHud.create(player)
 	end
 	function api.setFuel(value)
 		value = math.clamp(tonumber(value) or 0, 0, 100)
-		fuelFill.Size = UDim2.fromOffset(296 * (value / 100), 8)
+		fuelFill.Size = UDim2.fromOffset(256 * (value / 100), 8)
 		fuelFill.BackgroundColor3 = value <= 25 and Color3.fromRGB(235, 85, 55) or Theme.Colors.Accent
 		fuelLabel.Text = string.format("ТОПЛИВО ДЖЕТПАКА: %.0f%%", value)
 		fuelLabel.TextColor3 = value <= 25 and Color3.fromRGB(235, 85, 55) or Theme.Colors.Accent
@@ -151,10 +163,14 @@ function GameHud.create(player)
 		achievementsWindow.close()
 	end
 	function api.toggleAchievements()
-		if handlers.onCursor then
-			handlers.onCursor(true)
+		if achievementsWindow.isOpen() then
+			achievementsWindow.close()
+		else
+			if handlers.onCursor then
+				handlers.onCursor(true)
+			end
+			achievementsWindow.open()
 		end
-		achievementsWindow.toggle()
 	end
 
 	settingsButton.Activated:Connect(function()
@@ -165,9 +181,7 @@ function GameHud.create(player)
 			handlers.onSettings()
 		end
 	end)
-	achievementsButton.Activated:Connect(function()
-		api.toggleAchievements()
-	end)
+	achievementsButton.Activated:Connect(api.toggleAchievements)
 
 	api.setInGame(false)
 	api.setFuel(100)

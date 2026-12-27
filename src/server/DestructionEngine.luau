@@ -670,11 +670,7 @@ local function detonateC4(player, quality, radius)
 	local total = #pending
 
 	for index, charge in ipairs(pending) do
-		task.delay((index - 1) * 0.22, function()
-			if Players:GetPlayerByUserId(player.UserId) ~= player then
-				detonatingPlayers[player] = nil
-				return
-			end
+		task.delay((index - 1) * 0.15, function()
 			local position = charge.Position
 			local primaryPart = charge.Model and charge.Model.PrimaryPart
 			if primaryPart and primaryPart.Parent then
@@ -696,13 +692,13 @@ local function detonateC4(player, quality, radius)
 			end
 			destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal, player)
 			TriggerExplosion(position, radius)
-			if index == total then
-				task.delay(0.22, function()
-					detonatingPlayers[player] = nil
-				end)
-			end
 		end)
 	end
+
+	-- Снимаем блокировку только после взрыва последнего заряда.
+	task.delay(total * 0.15 + 0.1, function()
+		detonatingPlayers[player] = nil
+	end)
 end
 
 

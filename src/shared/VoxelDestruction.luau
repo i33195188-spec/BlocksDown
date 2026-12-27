@@ -121,17 +121,62 @@ local function registerAndTrim(queue: { BasePart }, item: BasePart, limit: numbe
 	end
 end
 
+local function normalizeProtectedText(value: string): string
+	-- Luau string.lower не всегда меняет регистр кириллицы, поэтому обрабатываем UTF-8 вручную.
+	local result = {}
+	local index = 1
+	while index <= #value do
+		local currentByte = string.byte(value, index) or 0
+		local nextByte = string.byte(value, index + 1) or 0
+		if currentByte == 208 and nextByte >= 144 and nextByte <= 159 then
+			table.insert(result, string.char(208, nextByte + 32))
+			index += 2
+		elseif currentByte == 208 and nextByte >= 160 and nextByte <= 175 then
+			table.insert(result, string.char(209, nextByte - 32))
+			index += 2
+		elseif currentByte == 208 and nextByte >= 128 and nextByte <= 143 then
+			table.insert(result, string.char(209, nextByte + 16))
+			index += 2
+		elseif currentByte >= 65 and currentByte <= 90 then
+			table.insert(result, string.char(currentByte + 32))
+			index += 1
+		else
+			table.insert(result, string.char(currentByte))
+			index += 1
+		end
+	end
+	return table.concat(result)
+end
+
+local function hasProtectedBasaltName(value: string): boolean
+	local normalized = normalizeProtectedText(string.lower(value))
+	return string.find(normalized, "basalt", 1, true) ~= nil
+		or string.find(normalized, "базальт", 1, true) ~= nil
+end
+
 local function isPlayerCharacterPart(inst: Instance): boolean
-	local model = inst:FindFirstAncestorOfClass("Model")
-	return model ~= nil and Players:GetPlayerFromCharacter(model) ~= nil
+	local current: Instance? = inst
+	while current do
+		if current:IsA("Model") and Players:GetPlayerFromCharacter(current) ~= nil then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
 end
 
 local function isProtectedWorldObject(inst: BasePart): boolean
 	if inst:IsA("SpawnLocation") or inst:IsA("Terrain") then
 		return true
 	end
+	local partName = string.lower(inst.Name)
+	local parentName = inst.Parent and string.lower(inst.Parent.Name) or ""
 	local fullName = string.lower(inst:GetFullName())
-	if inst.Name == "Baseplate" or inst.Material == Enum.Material.Basalt or string.find(fullName, "basalt", 1, true) then
+	if inst.Name == "Baseplate"
+		or inst.Material == Enum.Material.Basalt
+		or hasProtectedBasaltName(partName)
+		or hasProtectedBasaltName(parentName)
+		or hasProtectedBasaltName(fullName) then
 		return true
 	end
 	if inst.Size.X > 60 and inst.Size.Z > 60 and inst.Size.Y <= 4 then
@@ -163,7 +208,7 @@ local function bindExplosiveBarrel(part: BasePart)
 
 	local detonated = false
 	local function boom()
-		if detonated or not part.Parent then return end
+		if detonated or not part.Parent or isProtectedWorldObject(part) then return end
 		detonated = true
 		local pos = part.Position
 		part:Destroy()
@@ -482,6 +527,9 @@ local function isWedgeShape(part: BasePart): boolean
 end
 
 local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?)
+	if isProtectedWorldObject(part) then
+		return
+	end
 	local cf = part.CFrame
 	local size = part.Size
 	local half = size * 0.5
@@ -973,7 +1021,7 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	if blast then
 		local pushRadius = radius * 2.2
 		for _, obj in ipairs(Workspace:GetPartBoundsInRadius(hitPosition, pushRadius)) do
-			if obj:IsA("BasePart") and not obj.Anchored and obj.CollisionGroup ~= PLAYER_GROUP then
+			if obj:IsA("BasePart") and not obj.Anchored and not isProtectedWorldObject(obj) and obj.CollisionGroup ~= PLAYER_GROUP then
 				local diff = obj.Position - hitPosition
 				local dist = diff.Magnitude
 				if dist > 0.1 and dist <= pushRadius then

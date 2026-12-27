@@ -30,7 +30,8 @@ local function findSpawn(root)
 end
 
 
-local function getGroundPosition(position)
+local function getGroundPosition(position, height)
+	local spawnHeight = height or 3
 	local origin = position + Vector3.new(0, 8, 0)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -42,8 +43,8 @@ local function getGroundPosition(position)
 	end
 	params.FilterDescendantsInstances = ignored
 	local hit = workspace:Raycast(origin, Vector3.new(0, -40, 0), params)
-	local groundY = hit and hit.Position.Y or (position.Y - 4)
-	return Vector3.new(origin.X, groundY + 4, origin.Z)
+	local groundY = hit and hit.Position.Y or (position.Y - spawnHeight)
+	return Vector3.new(origin.X, groundY + spawnHeight, origin.Z)
 end
 
 
@@ -94,15 +95,15 @@ local function createDialogueGui(model, head, npcName, role)
 	gui.AlwaysOnTop = false
 
 	local bubble = Instance.new("Frame")
-	bubble.BackgroundColor3 = Color3.fromRGB(22, 26, 30)
+	bubble.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
 	bubble.BackgroundTransparency = 0.12
 	bubble.BorderSizePixel = 0
 	bubble.Size = UDim2.fromScale(1, 1)
 	bubble.Parent = gui
 	local gradient = Instance.new("UIGradient")
 	gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 46, 52)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 26, 30)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 36, 44)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 22, 28)),
 	})
 	gradient.Rotation = 90
 	gradient.Parent = bubble
@@ -110,7 +111,7 @@ local function createDialogueGui(model, head, npcName, role)
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = bubble
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(245, 175, 25)
+	stroke.Color = Color3.fromRGB(255, 165, 0)
 	stroke.Transparency = 0.35
 	stroke.Thickness = 2
 	stroke.Parent = bubble
@@ -119,7 +120,7 @@ local function createDialogueGui(model, head, npcName, role)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.Text = npcName .. " // " .. role
-	nameLabel.TextColor3 = Color3.fromRGB(245, 175, 25)
+	nameLabel.TextColor3 = Color3.fromRGB(255, 165, 0)
 	nameLabel.TextSize = 13
 	nameLabel.TextWrapped = true
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -149,37 +150,83 @@ local function createDialogueGui(model, head, npcName, role)
 end
 
 
+local function createR6Face(head)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.Name = "RoundedMesh"
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Scale = Vector3.new(1.05, 1.05, 1.05)
+	mesh.Parent = head
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "Face"
+	surface.ResetOnSpawn = false
+	surface.LightInfluence = 0
+	surface.Parent = head
+
+	local face = Instance.new("TextLabel")
+	face.BackgroundTransparency = 1
+	face.Font = Enum.Font.GothamBold
+	face.Text = "•  •\n‿"
+	face.TextColor3 = Color3.fromRGB(35, 35, 35)
+	face.TextSize = 18
+	face.Size = UDim2.fromScale(1, 1)
+	face.Parent = surface
+end
+
+
+-- Собирает полноценный R6-rig: Humanoid управляет Motor6D суставами.
+local function CreateHumanoidNPC(name, position, shirtColor, pantsColor)
+	local model = Instance.new("Model")
+	model.Name = name
+	model:SetAttribute("Npc", true)
+
+	local root = createRigPart(model, "HumanoidRootPart", Vector3.new(2, 1, 1), position, shirtColor, Enum.Material.Metal, true)
+	local torso = createRigPart(model, "Torso", Vector3.new(2, 2, 1), position + Vector3.new(0, 0.5, 0), shirtColor, Enum.Material.SmoothPlastic, true)
+	local head = createRigPart(model, "Head", Vector3.new(1, 1, 1), torso.Position + Vector3.new(0, 1.5, 0), Color3.fromRGB(205, 165, 135), Enum.Material.SmoothPlastic, false)
+	local leftArm = createRigPart(model, "Left Arm", Vector3.new(1, 2, 1), torso.Position + Vector3.new(-1.5, 0, 0), shirtColor, Enum.Material.SmoothPlastic, false)
+	local rightArm = createRigPart(model, "Right Arm", Vector3.new(1, 2, 1), torso.Position + Vector3.new(1.5, 0, 0), shirtColor, Enum.Material.SmoothPlastic, false)
+	local leftLeg = createRigPart(model, "Left Leg", Vector3.new(1, 2, 1), position + Vector3.new(-0.5, -2, 0), pantsColor, Enum.Material.Rubber, false)
+	local rightLeg = createRigPart(model, "Right Leg", Vector3.new(1, 2, 1), position + Vector3.new(0.5, -2, 0), pantsColor, Enum.Material.Rubber, false)
+
+	weldParts(root, torso)
+	local neck = createMotor(torso, head, "Neck")
+	createMotor(torso, leftArm, "LeftShoulder")
+	createMotor(torso, rightArm, "RightShoulder")
+	createMotor(root, leftLeg, "LeftHip")
+	createMotor(root, rightLeg, "RightHip")
+	createR6Face(head)
+
+	model.PrimaryPart = root
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Name = "Humanoid"
+	humanoid.WalkSpeed = 12
+	humanoid.HipHeight = 0
+	humanoid.JumpHeight = 7
+	humanoid.BreakJointsOnDeath = false
+	humanoid.RequiresNeck = true
+	pcall(function()
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	end)
+	humanoid.Parent = model
+	return model, humanoid, root, head, torso, neck
+end
+
+
 local function createNpc(map, spawn, id, index)
 	local isMax = id == "Max"
 	local displayName = isMax and "Макс" or "Доктор Вектор"
 	local role = isMax and "ИНЖЕНЕР" or "ИССЛЕДОВАТЕЛЬ"
 	local offset = index == 1 and Vector3.new(-4, 0, 4) or Vector3.new(4, 0, 4)
-	local origin = getGroundPosition(spawn.Position + offset + Vector3.new(0, 4, 0))
-	local model = Instance.new("Model")
+	-- Raycast вниз гарантирует спавн ровно на 3 studs выше поверхности.
+	local origin = getGroundPosition(spawn.Position + offset, 3)
+	local bodyColor = isMax and Color3.fromRGB(70, 85, 65) or Color3.fromRGB(70, 65, 110)
+	local clothingColor = isMax and Color3.fromRGB(40, 45, 55) or Color3.fromRGB(45, 40, 65)
+	local model, humanoid, root, head, torso, neck = CreateHumanoidNPC(displayName, origin, bodyColor, clothingColor)
 	model.Name = isMax and "NpcMax" or "NpcVector"
-	model:SetAttribute("Npc", true)
 	model:SetAttribute("NpcId", id)
 
-	local bodyColor = isMax and Color3.fromRGB(70, 85, 65) or Color3.fromRGB(70, 65, 110)
-	local skinColor = isMax and Color3.fromRGB(190, 145, 110) or Color3.fromRGB(210, 170, 140)
-	local clothingColor = Color3.fromRGB(40, 45, 55)
-	local root = createRigPart(model, "HumanoidRootPart", Vector3.new(1, 2, 1), origin, bodyColor, Enum.Material.Metal, true)
-	local torso = createRigPart(model, "Torso", Vector3.new(2, 2, 1), origin + Vector3.new(0, 1.5, 0), bodyColor, isMax and Enum.Material.Metal or Enum.Material.SmoothPlastic, true)
-	local head = createRigPart(model, "Head", Vector3.new(1, 1, 1), origin + Vector3.new(0, 3.1, 0), skinColor, Enum.Material.SmoothPlastic, true)
-	local leftArm = createRigPart(model, "LeftArm", Vector3.new(0.6, 2, 0.6), origin + Vector3.new(-1.35, 1.5, 0), bodyColor, Enum.Material.SmoothPlastic, false)
-	local rightArm = createRigPart(model, "RightArm", Vector3.new(0.6, 2, 0.6), origin + Vector3.new(1.35, 1.5, 0), bodyColor, Enum.Material.SmoothPlastic, false)
-	local leftLeg = createRigPart(model, "LeftLeg", Vector3.new(0.7, 1.5, 0.8), origin + Vector3.new(-0.55, -0.75, 0), clothingColor, Enum.Material.Rubber, true)
-	local rightLeg = createRigPart(model, "RightLeg", Vector3.new(0.7, 1.5, 0.8), origin + Vector3.new(0.55, -0.75, 0), clothingColor, Enum.Material.Rubber, true)
-
-	weldParts(root, torso)
-	local neck = createMotor(torso, head, "Neck")
-	weldParts(torso, leftArm)
-	weldParts(torso, rightArm)
-	weldParts(root, leftLeg)
-	weldParts(root, rightLeg)
-
 	if isMax then
-		local helmet = createRigPart(model, "Helmet", Vector3.new(1.2, 0.25, 1.2), head.Position + Vector3.new(0, 0.65, 0), Color3.fromRGB(245, 175, 25), Enum.Material.Neon, false)
+		local helmet = createRigPart(model, "Helmet", Vector3.new(1.2, 0.25, 1.2), head.Position + Vector3.new(0, 0.65, 0), Color3.fromRGB(255, 165, 0), Enum.Material.Neon, false)
 		weldParts(head, helmet)
 		local backpack = createRigPart(model, "Backpack", Vector3.new(0.8, 1, 0.4), torso.Position + Vector3.new(0, 0, 0.7), clothingColor, Enum.Material.Metal, false)
 		weldParts(torso, backpack)
@@ -190,18 +237,8 @@ local function createNpc(map, spawn, id, index)
 		weldParts(head, antenna)
 	end
 
-	model.PrimaryPart = root
-	local humanoid = Instance.new("Humanoid")
-	humanoid.Name = "Humanoid"
-	humanoid.WalkSpeed = 8
-	humanoid.JumpHeight = 7
-	humanoid.BreakJointsOnDeath = false
-	pcall(function()
-		humanoid.RequiresNeck = false
-		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-	end)
-	humanoid.Parent = model
 	model.Parent = map
+	model:PivotTo(CFrame.new(origin))
 	local _, dialogueLabel = createDialogueGui(model, head, displayName, role)
 
 	local npc = {
@@ -348,7 +385,7 @@ local function setDestination(npc, target, mode, duration)
 	npc.Target = target
 	npc.ModeUntil = os.clock() + (duration or 4)
 	npc.NextDecision = npc.ModeUntil
-	npc.Humanoid.WalkSpeed = walkingSpeed(mode == "Panic" and 12 or 8)
+	npc.Humanoid.WalkSpeed = walkingSpeed(mode == "Panic" and 16 or 12)
 	npc.Humanoid:MoveTo(target)
 end
 
@@ -376,7 +413,7 @@ local function inspectNpc(npc, position)
 	if npc.Mode == "Panic" then
 		return
 	end
-	local target = getGroundPosition(position + Vector3.new(0, 4, 0))
+	local target = getGroundPosition(position, 3)
 	setDestination(npc, target, "Inspect", 4)
 end
 
@@ -482,7 +519,7 @@ local function unfreezeNpc(npc)
 	end
 	npc.FrozenParts = {}
 	npc.Frozen = false
-	npc.Humanoid.WalkSpeed = walkingSpeed(8)
+	npc.Humanoid.WalkSpeed = walkingSpeed(12)
 	npc.NextDecision = 0
 end
 
@@ -496,7 +533,7 @@ function NPCManager.setTimeState(stopped, scale)
 				freezeNpc(npc)
 			else
 				unfreezeNpc(npc)
-				npc.Humanoid.WalkSpeed = walkingSpeed(8)
+				npc.Humanoid.WalkSpeed = walkingSpeed(12)
 			end
 		end
 	end

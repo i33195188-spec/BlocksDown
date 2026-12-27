@@ -8,9 +8,11 @@ local Theme = {}
 
 -- Палитра: тёмно-графитовые полупрозрачные плашки и оранжево-жёлтый акцент.
 Theme.Colors = {
-	Graphite = Color3.fromRGB(22, 26, 30),
-	GraphiteLight = Color3.fromRGB(40, 46, 52),
-	Accent = Color3.fromRGB(245, 175, 25),
+	Graphite = Color3.fromRGB(18, 22, 28),
+	GraphiteLight = Color3.fromRGB(38, 44, 52),
+	Accent = Color3.fromRGB(255, 165, 0),
+	AccentLight = Color3.fromRGB(255, 215, 70),
+	AccentDeep = Color3.fromRGB(255, 95, 0),
 	Text = Color3.fromRGB(240, 240, 240),
 	TextMuted = Color3.fromRGB(180, 188, 195),
 	NeonBlue = Color3.fromRGB(80, 190, 255),
@@ -225,9 +227,9 @@ function Theme.createGradientDivider(width)
 
 	local gradient = Instance.new("UIGradient")
 	gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Theme.Colors.Accent),
-		ColorSequenceKeypoint.new(0.65, Theme.Colors.GraphiteLight),
-		ColorSequenceKeypoint.new(1, Theme.Colors.Graphite),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 165, 0)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 215, 70)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 95, 0)),
 	})
 	gradient.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.1),
@@ -254,7 +256,7 @@ function Theme.createButton(text, size, textSize, onClick)
 	Theme.addCorner(button, Theme.CornerRadius)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
-	Theme.addPanelGradient(button, Color3.fromRGB(40, 46, 52), Theme.Colors.Graphite, 90)
+	Theme.addPanelGradient(button, Color3.fromRGB(38, 44, 52), Theme.Colors.Graphite, 90)
 
 	local sizeConstraint = Instance.new("UITextSizeConstraint")
 	sizeConstraint.MaxTextSize = textSize
@@ -353,7 +355,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	Theme.addCorner(button, 10)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
-	Theme.addPanelGradient(button, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
+	Theme.addPanelGradient(button, Color3.fromRGB(30, 36, 44), Theme.Colors.Graphite, 90)
 
 	local indicator = Instance.new("Frame")
 	indicator.BackgroundColor3 = Theme.Colors.GraphiteLight
@@ -524,8 +526,8 @@ function Theme.createWindow(title, size, position, onClose)
 	window.Position = position
 	Theme.addCorner(window, 12)
 	Theme.addSoftShadow(window)
-	Theme.addPanelGradient(window, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
-	Theme.addStroke(window, Theme.Colors.Accent, 0.72, 1)
+	Theme.addPanelGradient(window, Color3.fromRGB(30, 36, 44), Theme.Colors.Graphite, 90)
+	Theme.addStroke(window, Theme.Colors.Accent, 0.35, 2)
 	addCornerBrackets(window, size)
 
 	local titleLabel = Theme.createLabel(title, 24, Theme.Colors.Text, Theme.Fonts.Bold)
