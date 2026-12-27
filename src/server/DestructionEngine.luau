@@ -5,8 +5,41 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local VoxelDestruction = require(script.VoxelDestruction)
-local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local weapons = nil
+local function getWeapons()
+	if not weapons then
+		local module = ReplicatedStorage.Shared:FindFirstChild("Weapons")
+		if module then
+			local success, result = pcall(require, module)
+			if success then
+				weapons = result
+			end
+		end
+	end
+	return weapons
+end
+
+-- Модуль ищется в Shared и рядом с Server: setup не зависит от require.
+local voxelDestruction = nil
+local function getVoxelDestruction()
+	if voxelDestruction then
+		return voxelDestruction
+	end
+	local parent = script.Parent
+	local serverContainer = parent and parent:FindFirstChild("Server")
+	local module = ReplicatedStorage.Shared:FindFirstChild("VoxelDestruction")
+		or script:FindFirstChild("VoxelDestruction")
+		or (parent and parent:FindFirstChild("VoxelDestruction"))
+		or (serverContainer and serverContainer:FindFirstChild("VoxelDestruction"))
+	if not module then
+		return nil
+	end
+	local success, result = pcall(require, module)
+	if success then
+		voxelDestruction = result
+	end
+	return voxelDestruction
+end
 
 local DestructionEngine = {}
 
@@ -18,8 +51,12 @@ local fires = {}
 
 
 local function weaponsAndIndex(index)
-	if type(index) == "number" and index >= 1 and index <= #Weapons and index % 1 == 0 then
-		return Weapons[index]
+	local definitions = getWeapons()
+	if not definitions then
+		return nil
+	end
+	if type(index) == "number" and index >= 1 and index <= #definitions and index % 1 == 0 then
+		return definitions[index]
 	end
 	return nil
 end
@@ -114,7 +151,10 @@ end
 
 
 local function destroyAt(position, radius, quality, primaryPart)
-	VoxelDestruction.destroyInRadius(position, radius, quality, primaryPart)
+	local destruction = getVoxelDestruction()
+	if destruction then
+		destruction.destroyInRadius(position, radius, quality, primaryPart)
+	end
 	if radius >= 2 then
 		spawnExplosionEffect(position, radius)
 	else
@@ -380,7 +420,8 @@ local function onAction(player, action)
 		return
 	end
 
-	if not hitPart or VoxelDestruction.isIndestructible(hitPart) then
+	local destruction = getVoxelDestruction()
+	if not destruction or not hitPart or destruction.isIndestructible(hitPart) then
 		return
 	end
 	if kind == "Burner" then
@@ -394,13 +435,19 @@ function DestructionEngine.setup()
 	if actionRemote then
 		return
 	end
-	local remotes = Instance.new("Folder")
-	remotes.Name = "BlocksDownRemotes"
-	remotes.Parent = ReplicatedStorage
+	local remotes = ReplicatedStorage:FindFirstChild("BlocksDownRemotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "BlocksDownRemotes"
+		remotes.Parent = ReplicatedStorage
+	end
 
-	actionRemote = Instance.new("RemoteEvent")
-	actionRemote.Name = "ToolAction"
-	actionRemote.Parent = remotes
+	actionRemote = remotes:FindFirstChild("ToolAction")
+	if not actionRemote then
+		actionRemote = Instance.new("RemoteEvent")
+		actionRemote.Name = "ToolAction"
+		actionRemote.Parent = remotes
+	end
 	actionRemote.OnServerEvent:Connect(onAction)
 
 	Players.PlayerRemoving:Connect(function(player)

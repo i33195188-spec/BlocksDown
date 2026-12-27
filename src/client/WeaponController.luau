@@ -103,10 +103,18 @@ function WeaponController.create(dependencies)
 	end)
 	ViewModel.setWeapon(selected)
 
-	-- Папку и RemoteEvent создаёт сервер; WaitForChild не блокирует остальной клиент.
+	-- Ограниченное ожидание не даёт Infinite yield, если сервер ещё не запустился.
 	task.spawn(function()
-		local remotes = ReplicatedStorage:WaitForChild("BlocksDownRemotes")
-		actionRemote = remotes:WaitForChild("ToolAction")
+		for _ = 1, 30 do
+			local remotes = ReplicatedStorage:WaitForChild("BlocksDownRemotes", 1)
+			if remotes then
+				actionRemote = remotes:WaitForChild("ToolAction", 1)
+				if actionRemote then
+					return
+				end
+			end
+			task.wait(0.5)
+		end
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)

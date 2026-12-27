@@ -12,6 +12,7 @@ local CameraController = {}
 local player = nil
 local camera = nil
 local settings = nil
+local smoothedCameraCFrame = nil
 
 local isInGame = false
 local isTransitioning = false
@@ -57,6 +58,7 @@ local function attachFirstPersonCamera(character)
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = humanoid
 	camera.FieldOfView = settings.Fov
+	smoothedCameraCFrame = nil
 end
 
 
@@ -95,6 +97,15 @@ function CameraController.initialize(localPlayer, gameSettings)
 			return
 		end
 
+		-- Сглаживаем целевой CFrame стандартной FP-камеры без ручного поворота осей.
+		local targetCFrame = camera.CFrame
+		if not smoothedCameraCFrame then
+			smoothedCameraCFrame = targetCFrame
+		end
+		local cameraInterpolation = 1 - math.exp(-deltaTime * 18)
+		smoothedCameraCFrame = smoothedCameraCFrame:Lerp(targetCFrame, cameraInterpolation)
+		camera.CFrame = smoothedCameraCFrame
+
 		if settings.WalkBob and humanoid.MoveDirection.Magnitude > 0.1 then
 			bobTime += deltaTime * 9
 			local bobOffset = CFrame.new(
@@ -123,6 +134,7 @@ end
 function CameraController.enterOrbit()
 	isInGame = false
 	isTransitioning = false
+	smoothedCameraCFrame = nil
 	if cameraTween then
 		cameraTween:Cancel()
 		cameraTween = nil

@@ -12,7 +12,7 @@ Theme.Colors = {
 	GraphiteLight = Color3.fromRGB(40, 46, 52),
 	Accent = Color3.fromRGB(245, 175, 25),
 	Text = Color3.fromRGB(240, 240, 240),
-	TextMuted = Color3.fromRGB(158, 166, 173),
+	TextMuted = Color3.fromRGB(180, 188, 195),
 }
 
 -- Шрифты надписей, включая массивный чёрный начерк для заголовков.
@@ -26,10 +26,11 @@ Theme.CornerRadius = 8
 Theme.WindowTransparency = 0.15
 
 -- ID звуков интерфейса вынесены в тему, чтобы легко заменить их своими ассетами.
+-- ID из официальных туториалов Roblox по Sound/Tool audio.
 Theme.SoundIds = {
-	Hover = "rbxassetid://1330467989",
-	Click = "rbxassetid://1330467990",
-	Error = "rbxassetid://1330467990",
+	Hover = "rbxassetid://282906960",
+	Click = "rbxassetid://130113322",
+	Error = "rbxassetid://9120386436",
 }
 
 local appearTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
@@ -38,6 +39,43 @@ local buttonTweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDi
 -- Целевая видимость окон (слабые ключи, чтобы не удерживать удалённые элементы).
 local targetVisibility = setmetatable({}, { __mode = "k" })
 local uiSounds = {}
+local pendingSounds = {}
+
+
+-- Не вызываем Play до загрузки звука и не оставляем висящих обработчиков Loaded.
+local function playSoundWhenLoaded(sound)
+	if not sound then
+		return
+	end
+	if sound.IsLoaded then
+		pcall(function()
+			sound:Play()
+		end)
+		return
+	end
+	if pendingSounds[sound] then
+		return
+	end
+	pendingSounds[sound] = true
+	local connection = nil
+	connection = sound.Loaded:Connect(function()
+		pendingSounds[sound] = nil
+		if connection then
+			connection:Disconnect()
+		end
+		if sound.Parent then
+			pcall(function()
+				sound:Play()
+			end)
+		end
+	end)
+	task.delay(3, function()
+		pendingSounds[sound] = nil
+		if connection then
+			connection:Disconnect()
+		end
+	end)
+end
 
 
 -- Скругление углов любого GUI-элемента.
@@ -70,9 +108,9 @@ function Theme.playUiSound(name, volume)
 	if not sound then
 		sound = Instance.new("Sound")
 		sound.Name = "Ui" .. name
-		sound.SoundId = soundId
 		sound.Looped = false
 		local success = pcall(function()
+			sound.SoundId = soundId
 			sound.Parent = SoundService
 		end)
 		if not success then
@@ -83,9 +121,11 @@ function Theme.playUiSound(name, volume)
 	end
 	sound.Volume = volume or (name == "Hover" and 0.12 or 0.22)
 	sound.PlaybackSpeed = name == "Error" and 0.65 or 1
-	sound:Stop()
-	sound.TimePosition = 0
-	sound:Play()
+	pcall(function()
+		sound:Stop()
+		sound.TimePosition = 0
+	end)
+	playSoundWhenLoaded(sound)
 end
 
 

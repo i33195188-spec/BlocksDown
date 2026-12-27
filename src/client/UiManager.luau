@@ -141,7 +141,7 @@ function UiManager.create(dependencies)
 	multiplayerWindow.Visible = false
 	multiplayerWindow.Parent = screenGui
 
-	-- Высота холста списков считается по UIListLayout (без AutomaticCanvasSize).
+	-- Высота холста списков считается по UIListLayout.
 	local function bindCanvasSize(scrollingFrame, layout)
 		local function updateCanvasSize()
 			scrollingFrame.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y)
@@ -154,11 +154,15 @@ function UiManager.create(dependencies)
 	playerList.BackgroundTransparency = 1
 	playerList.Position = UDim2.fromOffset(24, 72)
 	playerList.Size = UDim2.fromOffset(392, 380)
+	playerList.ScrollBarThickness = 4
 	playerList.Parent = multiplayerWindow
 
 	local playerListLayout = Instance.new("UIListLayout")
 	playerListLayout.Padding = UDim.new(0, 8)
 	playerListLayout.Parent = playerList
+	local playerListPadding = Instance.new("UIPadding")
+	playerListPadding.PaddingRight = UDim.new(0, 4)
+	playerListPadding.Parent = playerList
 	bindCanvasSize(playerList, playerListLayout)
 
 	-- Строка игрока: круглая аватарка, ник и тонкая рамка карточки.
@@ -230,11 +234,15 @@ function UiManager.create(dependencies)
 	settingsList.BackgroundTransparency = 1
 	settingsList.Position = UDim2.fromOffset(24, 72)
 	settingsList.Size = UDim2.fromOffset(712, 544)
+	settingsList.ScrollBarThickness = 4
 	settingsList.Parent = settingsWindow
 
 	local settingsLayout = Instance.new("UIListLayout")
 	settingsLayout.Padding = UDim.new(0, 12)
 	settingsLayout.Parent = settingsList
+	local settingsListPadding = Instance.new("UIPadding")
+	settingsListPadding.PaddingRight = UDim.new(0, 4)
+	settingsListPadding.Parent = settingsList
 	bindCanvasSize(settingsList, settingsLayout)
 
 	-- Строка настройки: название, описание, управляющий элемент и разделитель.
@@ -269,7 +277,7 @@ function UiManager.create(dependencies)
 		settings.MouseSensitivity = value
 		UserInputService.MouseDeltaSensitivity = value
 	end, function(value)
-		return string.format("Чувствительность: %.1f", value)
+		return string.format("Чувствительность: %.2f", value)
 	end)
 	createSettingRow(
 		"Чувствительность мыши",
@@ -341,7 +349,7 @@ function UiManager.create(dependencies)
 	statusBar.BackgroundColor3 = Theme.Colors.Graphite
 	statusBar.BackgroundTransparency = 0.2
 	statusBar.BorderSizePixel = 0
-	statusBar.Position = UDim2.new(1, -424, 1, -112)
+	statusBar.Position = UDim2.new(1, -424, 1, -210)
 	statusBar.Size = UDim2.fromOffset(400, 88)
 	Theme.addCorner(statusBar, 10)
 	Theme.addStroke(statusBar, Theme.Colors.GraphiteLight, 0.6, 1)
@@ -365,7 +373,7 @@ function UiManager.create(dependencies)
 		playerStatusLabel.Text = string.format("Игроков: %d", #Players:GetPlayers())
 		modeStatusLabel.Text = isInGame and "Режим: ПЕСОЧНИЦА" or "Режим: МЕНЮ"
 		hintStatusLabel.Text = isInGame
-			and "WASD — движение // Мышь — обзор // Esc — меню"
+			and "WASD // 1–9 / колесо — инструмент // R — перезарядка // Esc — меню"
 			or "Выберите режим // Esc — закрыть окно"
 	end
 	updateStatusBar()

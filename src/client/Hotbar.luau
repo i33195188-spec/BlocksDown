@@ -112,7 +112,11 @@ function Hotbar.create(playerGui, onSelect)
 
 	return {
 		setVisible = function(visible)
-			hotbar.Visible = visible
+			if visible then
+				Theme.show(hotbar)
+			else
+				Theme.hide(hotbar)
+			end
 		end,
 		select = function(index)
 			select(index, true)

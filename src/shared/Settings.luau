@@ -3,8 +3,8 @@
 -- одни и те же значения, которые затем читают камера и игровые системы.
 
 local Settings = {
-	-- Чувствительность мыши (аналог UserInputService.MouseDeltaSensitivity, по умолчанию 1).
-	MouseSensitivity = 1,
+	-- Чувствительность мыши (аналог UserInputService.MouseDeltaSensitivity, по умолчанию 0.35).
+	MouseSensitivity = 0.35,
 	-- Угол обзора камеры в градусах (от 70 до 110).
 	Fov = 80,
 	-- Качество разрушений: "Low" | "Medium" | "High".
