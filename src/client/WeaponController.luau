@@ -62,7 +62,8 @@ local function useWeapon(altClick)
 	if definition.Kind == "C4" then
 		if altClick then
 			-- ПКМ детонирует все установленные заряды игрока.
-			payload.C4Action = "Detonate"
+			payload.Command = "DetonateC4"
+			payload.C4Action = "DetonateC4"
 		else
 			-- ЛКМ отправляет серверу точную точку, нормаль и деталь попадания.
 			local hit = getAimHit(camera, definition.Range)
@@ -118,6 +119,24 @@ function WeaponController.create(dependencies)
 		end
 	end)
 
+	-- Сервер передаёт силу тряски с учётом дистанции до эпицентра.
+	task.spawn(function()
+		for _ = 1, 30 do
+			local remotes = ReplicatedStorage:FindFirstChild("BlocksDownRemotes")
+			local explosionRemote = remotes and remotes:FindFirstChild("ExplosionFX")
+			if explosionRemote then
+				explosionRemote.OnClientEvent:Connect(function(_position, strength)
+					if cameraController and typeof(strength) == "number" then
+						local clampedStrength = math.clamp(strength, 0.1, 1.5)
+						cameraController.addShake(clampedStrength, 0.2 + clampedStrength * 0.35)
+					end
+				end)
+				return
+			end
+			task.wait(0.5)
+		end
+	end)
+
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed or not enabled then
 			return
@@ -131,7 +150,18 @@ function WeaponController.create(dependencies)
 			triggerHeld = true
 			useWeapon(false)
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-			useWeapon(true)
+			-- Глобальная детонация работает даже при выбранном другом слоте.
+			if actionRemote then
+				actionRemote:FireServer({
+					Command = "DetonateC4",
+					C4Action = "DetonateC4",
+					Quality = settings and settings.DebrisQuality or "Medium",
+				})
+			end
+			local definition = weapons and weapons[selected]
+			if definition and definition.Kind == "C4" then
+				ViewModel.playAction(selected)
+			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)

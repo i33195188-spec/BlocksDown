@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local weapons = nil
 local function getWeapons()
@@ -44,6 +45,9 @@ end
 local DestructionEngine = {}
 
 local actionRemote = nil
+local explosionRemote = nil
+local TriggerExplosion = nil
+local C4_EXPLOSION_RADIUS = 8
 local chargesByPlayer = {}
 local plankPoints = {}
 local cooldowns = {}
@@ -136,9 +140,20 @@ local EXPLOSIVE_KINDS = {
 }
 
 
-local function destroyAt(position, radius, quality, primaryPart, kind)
+local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX)
 	local destruction = getVoxelDestruction()
 	if not destruction then
+		return
+	end
+
+	-- Для новой системы взрыва отключаем старую ветку FX модуля,
+	-- но оставляем его воксельную логику и все защиты нетронутыми.
+	if suppressExplosionFX then
+		if type(destruction.Destroy) == "function" then
+			destruction.Destroy(position, radius, kind == "C4" and 60 or 45, false, nil)
+		elseif type(destruction.destroyInRadius) == "function" then
+			destruction.destroyInRadius(position, radius, quality, primaryPart, "C4_NoFX")
+		end
 		return
 	end
 
@@ -147,6 +162,11 @@ local function destroyAt(position, radius, quality, primaryPart, kind)
 		destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
 	elseif type(destruction.Destroy) == "function" then
 		destruction.Destroy(position, radius, 45, EXPLOSIVE_KINDS[kind] == true, nil)
+	end
+
+	-- Бочки могут вызывать ту же систему взрыва через свой kind.
+	if (kind == "Barrel" or kind == "ExplosiveBarrel") and TriggerExplosion then
+		TriggerExplosion(position, radius)
 	end
 end
 
@@ -159,6 +179,172 @@ local function isC4PlayerPart(part)
 	end
 	return false
 end
+
+
+local function getExplosionRemote()
+	if explosionRemote then
+		return explosionRemote
+	end
+	local remotes = ReplicatedStorage:FindFirstChild("BlocksDownRemotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "BlocksDownRemotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	explosionRemote = remotes:FindFirstChild("ExplosionFX")
+	if not explosionRemote then
+		explosionRemote = Instance.new("RemoteEvent")
+		explosionRemote.Name = "ExplosionFX"
+		explosionRemote.Parent = remotes
+	end
+	return explosionRemote
+end
+
+
+local function isExplosionProtectedPart(part)
+	local fullName = string.lower(part:GetFullName())
+	if part:IsA("SpawnLocation")
+		or string.find(fullName, "spawn", 1, true)
+		or part.Material == Enum.Material.Basalt
+		or string.find(fullName, "basalt", 1, true) then
+		return true
+	end
+	return isC4PlayerPart(part)
+end
+
+
+local function spawnExplosionVisual(position, radius)
+	-- Короткая яркая вспышка ровно на 0.15 секунды.
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 190, 70)
+	light.Brightness = 8
+	light.Range = 30
+	light.CFrame = CFrame.new(position)
+	light.Parent = workspace
+	task.delay(0.15, function()
+		if light.Parent then
+			light:Destroy()
+		end
+	end)
+
+	-- Прозрачная сфера расширяется через TweenService.
+	local sphere = Instance.new("Part")
+	sphere.Name = "ExplosionShockwave"
+	sphere.Shape = Enum.PartType.Ball
+	sphere.Size = Vector3.new(1, 1, 1)
+	sphere.Color = Color3.fromRGB(245, 175, 25)
+	sphere.Material = Enum.Material.Neon
+	sphere.Transparency = 0.55
+	sphere.Anchored = true
+	sphere.CanCollide = false
+	sphere.CanQuery = false
+	sphere.CanTouch = false
+	sphere.CFrame = CFrame.new(position)
+	sphere.Parent = workspace
+	local tween = TweenService:Create(sphere, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(radius * 2, radius * 2, radius * 2),
+		Transparency = 1,
+	})
+	tween:Play()
+	task.delay(0.6, function()
+		if sphere.Parent then
+			sphere:Destroy()
+		end
+	end)
+
+	-- Плотный тёмный дым и оранжевые искры.
+	local anchor = Instance.new("Part")
+	anchor.Name = "VoxelEffect"
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CFrame = CFrame.new(position)
+	anchor.Parent = workspace
+
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Color = ColorSequence.new(Color3.fromRGB(45, 45, 48), Color3.fromRGB(20, 20, 22))
+	smoke.Size = NumberSequence.new(
+		NumberSequenceKeypoint.new(0, 1.5),
+		NumberSequenceKeypoint.new(1, 5)
+	)
+	smoke.Transparency = NumberSequence.new(
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(1, 1)
+	)
+	smoke.Lifetime = NumberRange.new(0.8, 1.6)
+	smoke.Rate = 45
+	smoke.Speed = NumberRange.new(radius * 0.8, radius * 2)
+	smoke.SpreadAngle = Vector2.new(180, 180)
+	smoke.Acceleration = Vector3.new(0, 1, 0)
+	smoke.Parent = anchor
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 225, 110), Color3.fromRGB(235, 75, 20))
+	sparks.Lifetime = NumberRange.new(0.2, 0.5)
+	sparks.Rate = 60
+	sparks.Speed = NumberRange.new(radius * 1.5, radius * 3)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.LightEmission = 1
+	sparks.Parent = anchor
+
+	task.delay(2, function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+	end)
+end
+
+
+TriggerExplosion = function(position, radius)
+	if typeof(position) ~= "Vector3" then
+		return
+	end
+	radius = math.max(1, radius or C4_EXPLOSION_RADIUS)
+	spawnExplosionVisual(position, radius)
+
+	-- Сильный импульс от эпицентра вверх и в стороны.
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	local ignoredCharacters = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(ignoredCharacters, player.Character)
+		end
+	end
+	overlap.FilterDescendantsInstances = ignoredCharacters
+	local pushRadius = radius * 2.5
+	local parts = workspace:GetPartBoundsInRadius(position, pushRadius, overlap)
+	for _, part in ipairs(parts) do
+		if not part.Anchored and not isExplosionProtectedPart(part) then
+			local difference = part.Position - position
+			local distance = difference.Magnitude
+			local direction = distance > 0.01 and difference.Unit or Vector3.new(0, 1, 0)
+			local impulseDirection = (direction + Vector3.new(0, 0.8, 0)).Unit
+			local falloff = math.clamp(1 - distance / pushRadius, 0.15, 1)
+			local force = (45 + radius * 10) * falloff
+			part:ApplyImpulse(impulseDirection * force * part:GetMass())
+		end
+	end
+
+	-- Тряска камеры для игроков в радиусе 40 studs.
+	local remote = getExplosionRemote()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
+		if root and root:IsA("BasePart") then
+			local distance = (root.Position - position).Magnitude
+			if distance <= 40 then
+				local strength = math.clamp(1 - distance / 40, 0.15, 1)
+				remote:FireClient(player, position, strength)
+			end
+		end
+	end
+end
+
+DestructionEngine.TriggerExplosion = TriggerExplosion
 
 
 local function removeC4Scripts(model)
@@ -359,12 +545,18 @@ local function detonateC4(player, quality, radius)
 		return
 	end
 	chargesByPlayer[player] = {}
+	radius = radius or C4_EXPLOSION_RADIUS
 
 	for _, charge in ipairs(charges) do
 		local position = charge.Position
-		local handle = charge.Handle or charge.Part
-		if handle and handle.Parent then
-			position = handle.Position
+		local primaryPart = charge.Model and charge.Model.PrimaryPart
+		if primaryPart and primaryPart.Parent then
+			position = primaryPart.Position
+		else
+			local handle = charge.Handle or charge.Part
+			if handle and handle.Parent then
+				position = handle.Position
+			end
 		end
 		local targetPart = charge.TargetPart
 		if charge.Model and charge.Model.Parent then
@@ -375,7 +567,8 @@ local function detonateC4(player, quality, radius)
 		if targetPart and not targetPart.Parent then
 			targetPart = nil
 		end
-		destroyAt(position, radius or 7, quality, targetPart, "C4")
+		destroyAt(position, radius, quality, targetPart, "C4", true)
+		TriggerExplosion(position, radius)
 	end
 end
 
@@ -601,6 +794,10 @@ local function onAction(player, action)
 	if typeof(action) ~= "table" then
 		return
 	end
+	if action.Command == "DetonateC4" or action.C4Action == "DetonateC4" then
+		detonateC4(player, normalizeQuality(action.Quality), C4_EXPLOSION_RADIUS)
+		return
+	end
 	local weaponIndex = tonumber(action.Weapon)
 	local definition = weaponsAndIndex(weaponIndex)
 	if not definition then
@@ -650,7 +847,7 @@ local function onAction(player, action)
 			shouldDetonate = true
 		end
 		if shouldDetonate then
-			detonateC4(player, quality, definition.Radius)
+			detonateC4(player, quality, C4_EXPLOSION_RADIUS)
 		else
 			handleC4(player, action, hitPart, hitPosition, hitNormal)
 		end
@@ -681,6 +878,7 @@ end
 
 
 function DestructionEngine.setup()
+	getExplosionRemote()
 	if actionRemote then
 		return
 	end

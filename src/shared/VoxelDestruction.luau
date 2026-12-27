@@ -8,7 +8,7 @@ local VoxelDestruction = {}
 
 local MIN_VOXEL_SIZE = 1.6
 local MAX_SCRAPS_PER_HIT = 28
-local SCRAP_LIFETIME = 7.5
+local SCRAP_LIFETIME = 8
 
 local IGNORED_NAMES = {
 	Baseplate = true,
@@ -151,7 +151,7 @@ local function spawnDebrisPiece(cf: CFrame, size: Vector3, color: Color3, mat: E
 	piece:ApplyImpulse(impulseVec * piece:GetMass())
 	piece:ApplyAngularImpulse(Vector3.new(math.random(-18, 18), math.random(-18, 18), math.random(-18, 18)) * piece:GetMass())
 
-	Debris:AddItem(piece, SCRAP_LIFETIME + math.random() * 2.5)
+	Debris:AddItem(piece, SCRAP_LIFETIME + math.random() * 2)
 end
 
 -- Деление крупной детали на воксельные блоки вокруг точки удара
