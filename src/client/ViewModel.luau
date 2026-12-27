@@ -19,11 +19,11 @@ local WEAPON_MODEL_CONFIG = {
 	},
 	[3] = {
 		Name = "Blowtorch",
-		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-10), 0),
+		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-90), 0),
 	},
 	[4] = {
 		Name = "Extinguisher",
-		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-10), 0),
+		Transform = CFrame.new(1.15, -0.72, -1.95) * CFrame.Angles(math.rad(-8), math.rad(-10), math.rad(90)),
 	},
 }
 

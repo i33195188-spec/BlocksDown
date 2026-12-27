@@ -151,42 +151,269 @@ local function destroyAt(position, radius, quality, primaryPart, kind)
 end
 
 
-local function handleC4(player, hitPart, hitPosition, hitNormal, quality)
-	if not hitPart then
+local function isC4PlayerPart(part)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character and part:IsDescendantOf(player.Character) then
+			return true
+		end
+	end
+	return false
+end
+
+
+local function removeC4Scripts(model)
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("Script") or descendant:IsA("LocalScript") then
+			descendant:Destroy()
+		end
+	end
+end
+
+
+local function hasC4BasePart(model)
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			return true
+		end
+	end
+	return false
+end
+
+
+local function createFallbackC4Model()
+	local model = Instance.new("Model")
+	model.Name = "C4"
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Shape = Enum.PartType.Block
+	handle.Size = Vector3.new(0.5, 0.5, 0.25)
+	handle.Color = Color3.fromRGB(65, 85, 60)
+	handle.Material = Enum.Material.Metal
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = model
+	model.PrimaryPart = handle
+	return model
+end
+
+
+local function cloneC4Model()
+	local modelsFolder = ReplicatedStorage:FindFirstChild("WeaponModels")
+	local source = modelsFolder and modelsFolder:FindFirstChild("C4")
+	if not source or not source:IsA("Model") then
+		return nil
+	end
+	local success, clone = pcall(function()
+		return source:Clone()
+	end)
+	if not success or not clone then
+		return nil
+	end
+	return clone
+end
+
+
+local function ensureC4Handle(model)
+	local handle = model:FindFirstChild("Handle", true)
+	if handle and handle:IsA("BasePart") then
+		model.PrimaryPart = handle
+		return handle
+	end
+
+	local success, cf, size = pcall(function()
+		return model:GetBoundingBox()
+	end)
+	if not success or not cf or not size then
+		return nil
+	end
+
+	handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Shape = Enum.PartType.Block
+	handle.Size = Vector3.new(0.1, 0.1, 0.1)
+	handle.Transparency = 1
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.CFrame = cf
+	handle.Parent = model
+	model.PrimaryPart = handle
+	return handle
+end
+
+
+local function hasC4WeldBetween(part, handle)
+	for _, constraint in ipairs(part:GetChildren()) do
+		if constraint:IsA("WeldConstraint")
+			and ((constraint.Part0 == handle and constraint.Part1 == part)
+				or (constraint.Part0 == part and constraint.Part1 == handle)) then
+			return true
+		end
+	end
+	return false
+end
+
+
+-- Подготавливаем клон: все его части свариваются с одним основным Handle.
+local function prepareC4Model(model)
+	local handle = nil
+	local success = pcall(function()
+		removeC4Scripts(model)
+		if not hasC4BasePart(model) then
+			return
+		end
+		handle = ensureC4Handle(model)
+		if not handle then
+			return
+		end
+
+		local parts = {}
+		for _, descendant in ipairs(model:GetDescendants()) do
+			if descendant:IsA("BasePart") then
+				table.insert(parts, descendant)
+			end
+		end
+		for _, part in ipairs(parts) do
+			part.Anchored = false
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Massless = true
+			if part ~= handle and not hasC4WeldBetween(part, handle) then
+				local weld = Instance.new("WeldConstraint")
+				weld.Name = "C4PartWeld"
+				weld.Part0 = handle
+				weld.Part1 = part
+				weld.Parent = part
+			end
+		end
+	end)
+	if not success or not handle then
+		return nil
+	end
+	return { Model = model, Handle = handle }
+end
+
+
+local function createC4Charge(hitPart, hitPosition, hitNormal)
+	local hitPos = hitPosition + hitNormal * 0.3
+	local sourceModel = cloneC4Model()
+	local prepared = sourceModel and prepareC4Model(sourceModel) or nil
+
+	if not prepared then
+		if sourceModel then
+			sourceModel:Destroy()
+		end
+		local fallbackModel = createFallbackC4Model()
+		prepared = prepareC4Model(fallbackModel)
+		if not prepared then
+			fallbackModel:Destroy()
+			return nil
+		end
+	end
+
+	local model = prepared.Model
+	local handle = prepared.Handle
+	model.Parent = workspace
+	local pivotSuccess = pcall(function()
+		model:PivotTo(CFrame.lookAt(hitPos, hitPos + hitNormal))
+	end)
+	if not pivotSuccess then
+		model:Destroy()
+		return nil
+	end
+
+	-- Сварка создаётся до фиксации Handle, чтобы не сваривать два anchored part.
+	local weldSuccess = pcall(function()
+		local weld = Instance.new("WeldConstraint")
+		weld.Name = "C4WallWeld"
+		weld.Part0 = hitPart
+		weld.Part1 = handle
+		weld.Parent = handle
+	end)
+	if not weldSuccess then
+		model:Destroy()
+		return nil
+	end
+	handle.Anchored = true
+
+	return {
+		Model = model,
+		Handle = handle,
+		Part = handle,
+		Position = hitPos,
+		TargetPart = hitPart,
+	}
+end
+
+
+local function detonateC4(player, quality, radius)
+	local charges = chargesByPlayer[player]
+	if not charges or #charges == 0 then
 		return
 	end
-	local playerCharges = chargesByPlayer[player] or {}
-	if #playerCharges > 0 then
-		-- Повторный правый клик подрывает все установленные заряды игрока.
-		for _, charge in ipairs(playerCharges) do
-			if charge.Part.Parent then
-				charge.Part:Destroy()
-			end
-			destroyAt(charge.Position, 7, quality, charge.TargetPart, "C4")
+	chargesByPlayer[player] = {}
+
+	for _, charge in ipairs(charges) do
+		local position = charge.Position
+		local handle = charge.Handle or charge.Part
+		if handle and handle.Parent then
+			position = handle.Position
 		end
-		chargesByPlayer[player] = {}
+		local targetPart = charge.TargetPart
+		if charge.Model and charge.Model.Parent then
+			charge.Model:Destroy()
+		elseif charge.Part and charge.Part.Parent then
+			charge.Part:Destroy()
+		end
+		if targetPart and not targetPart.Parent then
+			targetPart = nil
+		end
+		destroyAt(position, radius or 7, quality, targetPart, "C4")
+	end
+end
+
+
+local function handleC4(player, action, fallbackPart, fallbackPosition, fallbackNormal)
+	local hitPart = action.HitPart
+	local hitPosition = action.HitPosition
+	local hitNormal = action.HitNormal
+	local validClientHit = false
+	if typeof(hitPart) == "Instance" and hitPart:IsA("BasePart") then
+		validClientHit = typeof(hitPosition) == "Vector3"
+			and typeof(hitNormal) == "Vector3"
+			and hitNormal.Magnitude >= 0.1
+	end
+	if not validClientHit then
+		hitPart = fallbackPart
+		hitPosition = fallbackPosition
+		hitNormal = fallbackNormal
+	end
+
+	if typeof(hitPart) ~= "Instance" or not hitPart:IsA("BasePart") or not hitPart.Parent then
+		return
+	end
+	if typeof(hitPosition) ~= "Vector3" or typeof(hitNormal) ~= "Vector3" or hitNormal.Magnitude < 0.1 then
+		return
+	end
+	if hitPart:IsA("SpawnLocation") or isC4PlayerPart(hitPart) then
 		return
 	end
 
-	local position = hitPosition + hitNormal * 0.3
-	local chargePart = Instance.new("Part")
-	chargePart.Name = "C4"
-	chargePart.Shape = Enum.PartType.Block
-	chargePart.Size = Vector3.new(0.5, 0.5, 0.25)
-	chargePart.Color = Color3.fromRGB(65, 85, 60)
-	chargePart.Material = Enum.Material.Metal
-	chargePart.Anchored = true
-	chargePart.CanCollide = false
-	chargePart.CanQuery = false
-	chargePart.CanTouch = false
-	chargePart.CFrame = CFrame.lookAt(position, position + hitNormal)
-	chargePart.Parent = workspace
-	table.insert(playerCharges, {
-		Part = chargePart,
-		Position = position,
-		TargetPart = hitPart,
-	})
-	chargesByPlayer[player] = playerCharges
+	hitNormal = hitNormal.Unit
+	local charge = createC4Charge(hitPart, hitPosition, hitNormal)
+	if not charge then
+		return
+	end
+	local charges = chargesByPlayer[player] or {}
+	table.insert(charges, charge)
+	chargesByPlayer[player] = charges
 end
 
 
@@ -418,8 +645,14 @@ local function onAction(player, action)
 		handlePlanks(player, hitPart, hitPosition, hitNormal)
 		return
 	elseif kind == "C4" then
-		if action.AltClick then
-			handleC4(player, hitPart, hitPosition, hitNormal, quality)
+		local shouldDetonate = action.C4Action == "Detonate"
+		if action.C4Action == nil and action.AltClick == true then
+			shouldDetonate = true
+		end
+		if shouldDetonate then
+			detonateC4(player, quality, definition.Radius)
+		else
+			handleC4(player, action, hitPart, hitPosition, hitNormal)
 		end
 		return
 	elseif kind == "Rocket" then
@@ -469,7 +702,9 @@ function DestructionEngine.setup()
 	Players.PlayerRemoving:Connect(function(player)
 		local playerCharges = chargesByPlayer[player] or {}
 		for _, charge in ipairs(playerCharges) do
-			if charge.Part.Parent then
+			if charge.Model and charge.Model.Parent then
+				charge.Model:Destroy()
+			elseif charge.Part and charge.Part.Parent then
 				charge.Part:Destroy()
 			end
 		end

@@ -30,17 +30,50 @@ local KEY_TO_SLOT = {
 }
 
 
+local function getAimHit(camera, range)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignored = {}
+	if player and player.Character then
+		table.insert(ignored, player.Character)
+	end
+	params.FilterDescendantsInstances = ignored
+	return workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * range, params)
+end
+
+
 local function useWeapon(altClick)
 	if not enabled or not actionRemote or not weapons then
 		return
 	end
 	local definition = weapons[selected]
-	if not definition then
+	local camera = workspace.CurrentCamera
+	if not definition or not camera then
 		return
 	end
-	-- C4 управляется только правой кнопкой: первая установка, следующая — взрыв.
-	if definition.Kind == "C4" and not altClick then
-		return
+
+	local payload = {
+		Weapon = selected,
+		Direction = camera.CFrame.LookVector,
+		Quality = settings.DebrisQuality,
+		AltClick = altClick,
+	}
+
+	if definition.Kind == "C4" then
+		if altClick then
+			-- ПКМ детонирует все установленные заряды игрока.
+			payload.C4Action = "Detonate"
+		else
+			-- ЛКМ отправляет серверу точную точку, нормаль и деталь попадания.
+			local hit = getAimHit(camera, definition.Range)
+			if not hit then
+				return
+			end
+			payload.C4Action = "Install"
+			payload.HitPosition = hit.Position
+			payload.HitNormal = hit.Normal
+			payload.HitPart = hit.Instance
+		end
 	end
 
 	local now = os.clock()
@@ -49,12 +82,7 @@ local function useWeapon(altClick)
 	end
 	lastUsed[selected] = now
 
-	actionRemote:FireServer({
-		Weapon = selected,
-		Direction = workspace.CurrentCamera.CFrame.LookVector,
-		Quality = settings.DebrisQuality,
-		AltClick = altClick,
-	})
+	actionRemote:FireServer(payload)
 	ViewModel.playAction(selected)
 
 	if cameraController and definition.Kind == "Melee" then
