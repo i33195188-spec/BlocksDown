@@ -374,7 +374,7 @@ function UiManager.create(dependencies)
 		playerStatusLabel.Text = string.format("Игроков: %d", #Players:GetPlayers())
 		modeStatusLabel.Text = isInGame and "Режим: ПЕСОЧНИЦА" or "Режим: МЕНЮ"
 		hintStatusLabel.Text = isInGame
-			and "WASD // 1–9 / колесо — инструмент // R — перезарядка // Esc — меню"
+			and "WASD // 1–4 / колесо — инструмент // Esc — меню"
 			or "Выберите режим // Esc — закрыть окно"
 	end
 	updateStatusBar()

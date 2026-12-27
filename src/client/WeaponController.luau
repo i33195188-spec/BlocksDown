@@ -19,7 +19,6 @@ local actionRemote = nil
 local enabled = false
 local selected = 1
 local triggerHeld = false
-local reloading = false
 local lastUsed = {}
 local weapons = nil
 
@@ -28,16 +27,11 @@ local KEY_TO_SLOT = {
 	[Enum.KeyCode.Two] = 2,
 	[Enum.KeyCode.Three] = 3,
 	[Enum.KeyCode.Four] = 4,
-	[Enum.KeyCode.Five] = 5,
-	[Enum.KeyCode.Six] = 6,
-	[Enum.KeyCode.Seven] = 7,
-	[Enum.KeyCode.Eight] = 8,
-	[Enum.KeyCode.Nine] = 9,
 }
 
 
 local function useWeapon(altClick)
-	if not enabled or reloading or not actionRemote or not weapons then
+	if not enabled or not actionRemote or not weapons then
 		return
 	end
 	local definition = weapons[selected]
@@ -63,30 +57,9 @@ local function useWeapon(altClick)
 	})
 	ViewModel.playAction(selected)
 
-	if cameraController then
-		if definition.Kind == "Melee" then
-			cameraController.addShake(0.45, 0.18)
-		elseif definition.Kind == "Shotgun" then
-			cameraController.addShake(0.8, 0.25)
-		elseif definition.Kind == "Rocket" then
-			cameraController.addShake(1.2, 0.4)
-		end
+	if cameraController and definition.Kind == "Melee" then
+		cameraController.addShake(0.45, 0.18)
 	end
-end
-
-
-local function reloadWeapon()
-	if not enabled or reloading then
-		return
-	end
-	if selected ~= 5 and selected ~= 6 then
-		return
-	end
-	reloading = true
-	ViewModel.playReload()
-	task.delay(0.8, function()
-		reloading = false
-	end)
 end
 
 
@@ -124,10 +97,6 @@ function WeaponController.create(dependencies)
 		local slot = KEY_TO_SLOT[input.KeyCode]
 		if slot then
 			hotbar.select(slot)
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.R then
-			reloadWeapon()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then

@@ -1,5 +1,5 @@
--- Кастомный нижний хотбар из 9 слотов.
--- Переключение выполняется кнопками интерфейса, клавишами 1–9 и колесиком мыши.
+-- Кастомный нижний хотбар из 4 слотов.
+-- Переключение выполняется кнопками интерфейса, клавишами 1–4 и колесиком мыши.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -8,13 +8,14 @@ local Theme = require(script.Parent.Theme)
 
 local Hotbar = {}
 
-local SLOT_WIDTH = 54
-local SLOT_HEIGHT = 62
-local SLOT_PADDING = 6
+local SLOT_WIDTH = 72
+local SLOT_HEIGHT = 68
+local SLOT_PADDING = 8
 
 
 function Hotbar.create(playerGui, onSelect)
 	local weapons = require(ReplicatedStorage.Shared.Weapons)
+	local hotbarWidth = #weapons * SLOT_WIDTH + (#weapons - 1) * SLOT_PADDING + 16
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BlocksDownHotbar"
@@ -32,8 +33,8 @@ function Hotbar.create(playerGui, onSelect)
 	hotbar.BackgroundColor3 = Theme.Colors.Graphite
 	hotbar.BackgroundTransparency = 0.25
 	hotbar.BorderSizePixel = 0
-	hotbar.Position = UDim2.new(0.5, -300, 1, -102)
-	hotbar.Size = UDim2.fromOffset(600, 82)
+	hotbar.Position = UDim2.new(0.5, -hotbarWidth / 2, 1, -102)
+	hotbar.Size = UDim2.fromOffset(hotbarWidth, SLOT_HEIGHT + 20)
 	Theme.addCorner(hotbar, 10)
 	Theme.addStroke(hotbar, Theme.Colors.GraphiteLight, 0.55, 1)
 	hotbar.Parent = screenGui
@@ -96,8 +97,8 @@ function Hotbar.create(playerGui, onSelect)
 		numberLabel.Size = UDim2.fromOffset(22, 16)
 		numberLabel.Parent = slot
 
-		local nameLabel = Theme.createWrappedLabel(definition.Name, 9, Theme.Colors.TextMuted, 50, 25)
-		nameLabel.Position = UDim2.fromOffset(2, 34)
+		local nameLabel = Theme.createWrappedLabel(definition.Name, 10, Theme.Colors.TextMuted, SLOT_WIDTH - 8, 25)
+		nameLabel.Position = UDim2.fromOffset(2, 38)
 		nameLabel.TextXAlignment = Enum.TextXAlignment.Center
 		nameLabel.TextYAlignment = Enum.TextYAlignment.Bottom
 		nameLabel.Parent = slot

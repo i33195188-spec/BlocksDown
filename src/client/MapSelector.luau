@@ -19,45 +19,18 @@ end
 
 
 local function framePreviewModel(model, camera)
-	local parts = {}
-	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BasePart") then
-			table.insert(parts, descendant)
-		end
-	end
-	if #parts == 0 then
+	local success, cf, size = pcall(function()
+		return model:GetBoundingBox()
+	end)
+	if not success or not cf or not size then
 		return
 	end
-	if not model.PrimaryPart then
-		model.PrimaryPart = parts[1]
-	end
 
-	local minimum = Vector3.new(math.huge, math.huge, math.huge)
-	local maximum = Vector3.new(-math.huge, -math.huge, -math.huge)
-	for _, part in ipairs(parts) do
-		local half = part.Size * 0.5
-		minimum = Vector3.new(
-			math.min(minimum.X, part.Position.X - half.X),
-			math.min(minimum.Y, part.Position.Y - half.Y),
-			math.min(minimum.Z, part.Position.Z - half.Z)
-		)
-		maximum = Vector3.new(
-			math.max(maximum.X, part.Position.X + half.X),
-			math.max(maximum.Y, part.Position.Y + half.Y),
-			math.max(maximum.Z, part.Position.Z + half.Z)
-		)
-	end
-	local center = (minimum + maximum) / 2
-	local size = maximum - minimum
-	model:MoveTo(model:GetPrimaryPartPosition() - center)
-	-- Изометрический вид сверху сбоку: вся модель центрирована в начале координат.
-	local previewCenter = Vector3.zero
-	local viewRadius = size.Magnitude * 0.5
-	local distance = math.max(viewRadius * 2.2, 12)
-	local viewDirection = Vector3.new(0.7, 0.8, 0.7).Unit
-	camera.CFrame = CFrame.lookAt(previewCenter + viewDirection * distance, previewCenter)
+	local maxSize = math.max(size.X, size.Y, size.Z, 1)
+	local cameraOffset = Vector3.new(maxSize * 0.8, maxSize * 0.7, maxSize * 0.8)
+	camera.CFrame = CFrame.lookAt(cf.Position + cameraOffset, cf.Position)
 	camera.FieldOfView = 60
-	camera.FarClipDistance = math.max(1000, distance * 3)
+	camera.FarClipDistance = math.max(1000, cameraOffset.Magnitude * 3)
 end
 
 

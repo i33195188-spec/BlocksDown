@@ -128,11 +128,25 @@ local function spawnFlame(position)
 end
 
 
+local EXPLOSIVE_KINDS = {
+	Rocket = true,
+	C4 = true,
+	Dynamite = true,
+	Firecracker = true,
+}
+
+
 local function destroyAt(position, radius, quality, primaryPart, kind)
 	local destruction = getVoxelDestruction()
-	if destruction then
-		-- Прикреплённый модуль сам выполняет разрушение, физику и эффекты.
+	if not destruction then
+		return
+	end
+
+	-- Поддерживаем оба варианта экспорта модуля без nil-вызова.
+	if type(destruction.destroyInRadius) == "function" then
 		destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
+	elseif type(destruction.Destroy) == "function" then
+		destruction.Destroy(position, radius, 45, EXPLOSIVE_KINDS[kind] == true, nil)
 	end
 end
 
@@ -420,7 +434,10 @@ local function onAction(player, action)
 	end
 
 	local destruction = getVoxelDestruction()
-	if not destruction or not hitPart or destruction.isIndestructible(hitPart) then
+	if not destruction or not hitPart then
+		return
+	end
+	if type(destruction.isIndestructible) == "function" and destruction.isIndestructible(hitPart) then
 		return
 	end
 	if kind == "Burner" then

@@ -1,45 +1,40 @@
 -- Локальная 3D-модель инструмента в правой нижней части экрана.
--- Невидимый Handle задаёт общее преобразование, а видимые детали находятся
--- прямо в Model и каждый кадр получают CFrame = корневой объект * localCFrame.
--- Это исключает двойной поворот вложенных деталей и разъезжание модели.
+-- Модели берутся из ReplicatedStorage.WeaponModels и клонируются при выборе слота.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local ViewModel = {}
+
+-- Настройки пользовательских моделей: смещение и поворот можно менять независимо.
+local WEAPON_MODEL_CONFIG = {
+	[1] = {
+		Name = "Sledgehammer",
+		Transform = CFrame.new(1.05, -0.60, -1.80) * CFrame.Angles(0, math.rad(-12), 0),
+	},
+	[2] = {
+		Name = "C4",
+		Transform = CFrame.new(1.00, -0.55, -1.65) * CFrame.Angles(0, math.rad(-8), 0),
+	},
+	[3] = {
+		Name = "Blowtorch",
+		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-10), 0),
+	},
+	[4] = {
+		Name = "Extinguisher",
+		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-10), 0),
+	},
+}
 
 local player = nil
 local camera = nil
 local enabled = false
 local currentIndex = 1
 local currentModel = nil
-local currentRoot = nil
-local currentDetails = {}
 local animationValues = nil
 local animationTweens = {}
 local sledgeAnimationVersion = 0
-
-local GRAPHITE = Color3.fromRGB(45, 50, 55)
-local DARK = Color3.fromRGB(22, 26, 30)
-local METAL = Color3.fromRGB(125, 130, 135)
-local ACCENT = Color3.fromRGB(245, 175, 25)
-local WOOD = Color3.fromRGB(125, 82, 45)
-local LIGHT_WOOD = Color3.fromRGB(190, 145, 90)
-local RED = Color3.fromRGB(180, 55, 45)
-local BLUE = Color3.fromRGB(45, 110, 210)
-local COPPER = Color3.fromRGB(190, 120, 60)
-local GREEN = Color3.fromRGB(45, 75, 55)
-local WHITE = Color3.fromRGB(225, 230, 232)
-local BLACK = Color3.fromRGB(15, 15, 18)
-
--- WoodPlanks доступен не во всех версиях Studio, поэтому используем fallback.
-local WOOD_PLANKS = Enum.Material.Wood
-pcall(function()
-	WOOD_PLANKS = Enum.Material.WoodPlanks
-end)
-
--- Цилиндр по умолчанию направлен вдоль -Z; вертикальный поворот оставляет ось +Y.
-local FORWARD_CYLINDER_ROTATION = CFrame.Angles(math.pi / 2, 0, 0)
 
 
 local function createAnimationValue(name)
@@ -48,77 +43,6 @@ local function createAnimationValue(name)
 	value.Value = 0
 	value.Parent = animationValues
 	return value
-end
-
-
-local function configurePart(part)
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.Massless = true
-	part.CastShadow = false
-end
-
-
--- Деталь получает только локальное преобразование относительно общего корневого объекта.
-local function registerDetail(parent, part, localCFrame)
-	part.Parent = parent
-	part.CFrame = currentRoot.CFrame * localCFrame
-	table.insert(currentDetails, { Part = part, LocalCFrame = localCFrame })
-	return part
-end
-
-
-local function addBlock(parent, name, size, offset, color, material, rotation)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Shape = Enum.PartType.Block
-	part.Size = size
-	part.Color = color
-	part.Material = material
-	configurePart(part)
-	return registerDetail(parent, part, CFrame.new(offset) * (rotation or CFrame.identity))
-end
-
-
-local function addCylinder(parent, name, diameter, length, offset, color, material, rotation)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Shape = Enum.PartType.Cylinder
-	-- Высота цилиндра всегда находится в локальной Y.
-	part.Size = Vector3.new(diameter, length, diameter)
-	part.Color = color
-	part.Material = material
-	configurePart(part)
-	return registerDetail(parent, part, CFrame.new(offset) * (rotation or FORWARD_CYLINDER_ROTATION))
-end
-
-
-local function addBall(parent, name, diameter, offset, color, material)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(diameter, diameter, diameter)
-	part.Color = color
-	part.Material = material
-	configurePart(part)
-	return registerDetail(parent, part, CFrame.new(offset))
-end
-
-
-local function startBlinking(part)
-	task.spawn(function()
-		while part.Parent and camera and part:IsDescendantOf(camera) do
-			part.Transparency = 0.05
-			task.wait(0.35)
-			if not part.Parent or not part:IsDescendantOf(camera) then
-				break
-			end
-			part.Transparency = 0.75
-			task.wait(0.35)
-		end
-	end)
 end
 
 
@@ -175,116 +99,160 @@ local function playSledgeAnimation()
 end
 
 
--- Общее преобразование применяется к корневому объекту и всем прямым потомкам модели.
-local function setModelTransform(target)
-	if not currentRoot or not currentRoot.Parent then
-		return
-	end
-	currentRoot.CFrame = target
-	for _, detail in ipairs(currentDetails) do
-		if detail.Part.Parent then
-			detail.Part.CFrame = target * detail.LocalCFrame
+local function removeScripts(model)
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("Script") or descendant:IsA("LocalScript") then
+			descendant:Destroy()
 		end
 	end
 end
 
 
-local function buildSledge(model)
-	-- Рукоять стоит по +Y и наклонена вперёд на 18 градусов.
-	local forwardTilt = CFrame.Angles(-math.rad(18), 0, 0)
-	addBlock(model, "WoodHandle", Vector3.new(0.14, 1.35, 0.14), Vector3.new(0, 0, 0), WOOD, Enum.Material.Wood, forwardTilt)
-	-- Боек находится ровно на верхнем конце рукояти и расположен поперёк по X.
-	addBlock(model, "HammerHead", Vector3.new(0.82, 0.32, 0.32), Vector3.new(0, 0.64, -0.21), METAL, Enum.Material.Metal, forwardTilt)
-	addBlock(model, "Grip", Vector3.new(0.2, 0.36, 0.2), Vector3.new(0, -0.52, 0.16), DARK, Enum.Material.Rubber, forwardTilt)
-end
-
-
-local function buildC4(model)
-	addBlock(model, "Charge", Vector3.new(0.65, 0.32, 0.42), Vector3.new(0, 0, -0.25), GRAPHITE, Enum.Material.SmoothPlastic)
-	addBlock(model, "StrapLeft", Vector3.new(0.08, 0.36, 0.44), Vector3.new(-0.2, 0, -0.25), BLACK, Enum.Material.Rubber)
-	addBlock(model, "StrapRight", Vector3.new(0.08, 0.36, 0.44), Vector3.new(0.2, 0, -0.25), BLACK, Enum.Material.Rubber)
-	local led = addBall(model, "Led", 0.1, Vector3.new(0, 0.22, -0.35), Color3.fromRGB(255, 70, 45), Enum.Material.Neon)
-	startBlinking(led)
-end
-
-
-local function buildBurner(model)
-	-- Синий баллон стоит вертикально, медная трубка выходит вперёд по -Z.
-	addCylinder(model, "GasTank", 0.42, 0.75, Vector3.new(0, 0, 0), BLUE, Enum.Material.Metal, CFrame.identity)
-	addCylinder(model, "CopperNozzle", 0.08, 0.65, Vector3.new(0, 0.1, -0.55), COPPER, Enum.Material.Metal)
-	addCylinder(model, "NozzleTip", 0.14, 0.16, Vector3.new(0, 0.1, -0.92), DARK, Enum.Material.Metal)
-	addBlock(model, "Grip", Vector3.new(0.18, 0.3, 0.2), Vector3.new(0, -0.48, 0.12), DARK, Enum.Material.Rubber)
-end
-
-
-local function buildExtinguisher(model)
-	-- Красный вертикальный баллон с верхним клапаном, шлангом и раструбом.
-	addCylinder(model, "Tank", 0.5, 0.9, Vector3.new(0, 0, 0), RED, Enum.Material.SmoothPlastic, CFrame.identity)
-	addCylinder(model, "Top", 0.22, 0.18, Vector3.new(0, 0.52, 0), DARK, Enum.Material.Metal, CFrame.identity)
-	addBlock(model, "Handle", Vector3.new(0.18, 0.3, 0.18), Vector3.new(0, 0.72, 0.12), DARK, Enum.Material.Rubber)
-	addCylinder(model, "Hose", 0.07, 0.7, Vector3.new(0.3, -0.05, -0.45), BLACK, Enum.Material.Rubber)
-	addCylinder(model, "Nozzle", 0.14, 0.25, Vector3.new(0.3, -0.05, -0.9), GRAPHITE, Enum.Material.Metal)
-	addBall(model, "Gauge", 0.16, Vector3.new(-0.25, 0.25, -0.2), WHITE, Enum.Material.SmoothPlastic)
-end
-
-
-local function buildShotgun(model)
-	-- Ствол и цевьё смотрят строго вперёд, деревянный приклад остаётся сзади.
-	addCylinder(model, "Barrel", 0.13, 1.45, Vector3.new(0, 0.1, -0.65), DARK, Enum.Material.Metal)
-	addBlock(model, "Receiver", Vector3.new(0.32, 0.3, 0.6), Vector3.new(0, 0, 0.25), GRAPHITE, Enum.Material.Metal)
-	addBlock(model, "ForeEnd", Vector3.new(0.22, 0.18, 0.5), Vector3.new(0, -0.1, -0.45), WOOD, Enum.Material.Wood)
-	addBlock(model, "Stock", Vector3.new(0.28, 0.3, 0.65), Vector3.new(0, -0.1, 0.85), WOOD, Enum.Material.Wood)
-	addBlock(model, "Grip", Vector3.new(0.18, 0.32, 0.2), Vector3.new(0, -0.25, 0.35), DARK, Enum.Material.Rubber)
-end
-
-
-local function buildRPG(model)
-	-- Труба смотрит по -Z; ступенчатый наконечник заменяет несуществующий Cone.
-	addCylinder(model, "LaunchTube", 0.26, 1.7, Vector3.new(0, 0, -0.35), GREEN, Enum.Material.Metal)
-	addCylinder(model, "Rear", 0.32, 0.25, Vector3.new(0, 0, 0.65), DARK, Enum.Material.Metal)
-	addCylinder(model, "WarheadBase", 0.4, 0.35, Vector3.new(0, 0, -1.25), GREEN, Enum.Material.Metal)
-	addCylinder(model, "WarheadMid", 0.25, 0.25, Vector3.new(0, 0, -1.5), GREEN, Enum.Material.Metal)
-	addBall(model, "WarheadTip", 0.14, Vector3.new(0, 0, -1.68), ACCENT, Enum.Material.Metal)
-	addBlock(model, "Sight", Vector3.new(0.12, 0.18, 0.3), Vector3.new(0, 0.3, -0.1), DARK, Enum.Material.Metal)
-	addBlock(model, "Grip", Vector3.new(0.18, 0.35, 0.2), Vector3.new(0, -0.25, 0.25), DARK, Enum.Material.Rubber)
-end
-
-
-local function buildDynamite(model)
-	-- Три вертикальные красные шашки стянуты чёрной лентой, фитиль сверху.
-	for index, x in ipairs({ -0.2, 0, 0.2 }) do
-		addCylinder(model, "DynamiteStick" .. index, 0.18, 0.65, Vector3.new(x, 0, 0), RED, Enum.Material.Wood, CFrame.identity)
+local function hasBasePart(model)
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			return true
+		end
 	end
-	addBlock(model, "TapeA", Vector3.new(0.68, 0.08, 0.22), Vector3.new(0, 0.18, 0), BLACK, Enum.Material.Rubber)
-	addBlock(model, "TapeB", Vector3.new(0.68, 0.08, 0.22), Vector3.new(0, -0.18, 0), BLACK, Enum.Material.Rubber)
-	addBlock(model, "Fuse", Vector3.new(0.04, 0.35, 0.04), Vector3.new(0, 0.48, 0), WHITE, Enum.Material.Rubber)
+	return false
 end
 
 
-local function buildPlanks(model)
-	-- Одна аккуратная деревянная доска в руке без лишних деталей.
-	addBlock(model, "Plank", Vector3.new(0.5, 0.12, 1.25), Vector3.new(0, 0, -0.25), LIGHT_WOOD, WOOD_PLANKS)
+-- Если Handle отсутствует, создаём невидимую основную деталь в центре модели.
+local function ensureHandle(model)
+	local handle = model:FindFirstChild("Handle", true)
+	if handle and handle:IsA("BasePart") then
+		model.PrimaryPart = handle
+		return handle
+	end
+
+	local success, cf, size = pcall(function()
+		return model:GetBoundingBox()
+	end)
+	if not success or not cf or not size then
+		return nil
+	end
+
+	handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Shape = Enum.PartType.Block
+	handle.Size = Vector3.new(0.1, 0.1, 0.1)
+	handle.Transparency = 1
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.CFrame = cf
+	handle.Parent = model
+	model.PrimaryPart = handle
+	return handle
 end
 
 
-local function buildFirecracker(model)
-	addCylinder(model, "Body", 0.18, 0.5, Vector3.new(0, 0, 0), RED, Enum.Material.SmoothPlastic, CFrame.identity)
-	addCylinder(model, "Band", 0.2, 0.07, Vector3.new(0, 0.1, 0), BLACK, Enum.Material.Rubber, CFrame.identity)
-	addBlock(model, "Fuse", Vector3.new(0.03, 0.25, 0.03), Vector3.new(0.06, 0.38, 0), WHITE, Enum.Material.Rubber)
+local function hasWeldBetween(part, handle)
+	for _, constraint in ipairs(part:GetChildren()) do
+		if constraint:IsA("WeldConstraint")
+			and ((constraint.Part0 == handle and constraint.Part1 == part)
+				or (constraint.Part0 == part and constraint.Part1 == handle)) then
+			return true
+		end
+	end
+	return false
 end
 
 
-local BUILDERS = {
-	buildSledge,
-	buildC4,
-	buildBurner,
-	buildExtinguisher,
-	buildShotgun,
-	buildRPG,
-	buildDynamite,
-	buildPlanks,
-	buildFirecracker,
-}
+-- Все детали делаем физически неактивными и свариваем с основным Handle.
+local function weldModelParts(model, handle)
+	local parts = {}
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			table.insert(parts, descendant)
+		end
+	end
+
+	for _, part in ipairs(parts) do
+		part.Anchored = false
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.Massless = true
+
+		if part ~= handle and not hasWeldBetween(part, handle) then
+			pcall(function()
+				local weld = Instance.new("WeldConstraint")
+				weld.Name = "ViewModelWeld"
+				weld.Part0 = handle
+				weld.Part1 = part
+				weld.Parent = part
+			end)
+		end
+	end
+end
+
+
+-- Клонируем модель и нормализуем её относительно Handle перед анимацией.
+local function cloneWeaponModel(source)
+	local clone = nil
+	local prepared = false
+	local success = pcall(function()
+		clone = source:Clone()
+		removeScripts(clone)
+		if not hasBasePart(clone) then
+			return
+		end
+		local handle = ensureHandle(clone)
+		if not handle then
+			return
+		end
+		clone:PivotTo(CFrame.identity)
+		weldModelParts(clone, handle)
+		prepared = true
+	end)
+
+	if not success or not prepared or not clone then
+		if clone then
+			clone:Destroy()
+		end
+		return nil
+	end
+	return clone
+end
+
+
+-- Простая полупрозрачная заглушка, если пользовательская модель ещё не добавлена.
+local function createFallbackModel()
+	local model = Instance.new("Model")
+	model.Name = "BlocksDownViewModelFallback"
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Shape = Enum.PartType.Block
+	handle.Size = Vector3.new(0.45, 0.45, 0.45)
+	handle.Color = Color3.fromRGB(110, 115, 120)
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Transparency = 0.65
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = model
+	model.PrimaryPart = handle
+	return model
+end
+
+
+local function setModelTransform(target)
+	if not currentModel or not currentModel.Parent or not currentModel.PrimaryPart then
+		return
+	end
+	local primary = currentModel.PrimaryPart
+	primary.AssemblyLinearVelocity = Vector3.zero
+	primary.AssemblyAngularVelocity = Vector3.zero
+	-- PivotTo движет всю сваренную сборку, не ломая локальные связи деталей.
+	pcall(function()
+		currentModel:PivotTo(target)
+	end)
+end
 
 
 local function buildModel(index)
@@ -293,28 +261,22 @@ local function buildModel(index)
 		currentModel:Destroy()
 	end
 	currentModel = nil
-	currentRoot = nil
-	currentDetails = {}
 
-	local model = Instance.new("Model")
+	local config = WEAPON_MODEL_CONFIG[index] or WEAPON_MODEL_CONFIG[1]
+	local modelsFolder = ReplicatedStorage:FindFirstChild("WeaponModels")
+	local source = modelsFolder and modelsFolder:FindFirstChild(config.Name)
+	local model = nil
+	if source and source:IsA("Model") then
+		model = cloneWeaponModel(source)
+	end
+	if not model then
+		model = createFallbackModel()
+	end
+
 	model.Name = "BlocksDownViewModel"
-	model.Parent = camera
-
-	-- Невидимая основная деталь задаёт общее преобразование модели.
-	local root = Instance.new("Part")
-	root.Name = "Handle"
-	root.Shape = Enum.PartType.Block
-	root.Size = Vector3.new(0.01, 0.01, 0.01)
-	root.Transparency = 1
-	configurePart(root)
-	root.CFrame = camera.CFrame * CFrame.new(1.1, -0.65, -1.8)
-	root.Parent = model
-	model.PrimaryPart = root
-
 	currentModel = model
-	currentRoot = root
-	local builder = BUILDERS[index] or BUILDERS[1]
-	builder(model)
+	model.Parent = camera
+	setModelTransform(camera.CFrame * config.Transform)
 
 	if animationValues then
 		animationValues.Equip.Value = 1
@@ -324,6 +286,9 @@ end
 
 
 function ViewModel.initialize(localPlayer)
+	if animationValues then
+		return
+	end
 	player = localPlayer
 	camera = workspace.CurrentCamera
 
@@ -332,7 +297,6 @@ function ViewModel.initialize(localPlayer)
 	animationValues.Parent = camera
 	createAnimationValue("Recoil")
 	createAnimationValue("Swing")
-	createAnimationValue("Reload")
 	createAnimationValue("Equip")
 
 	local bobTime = 0
@@ -344,7 +308,7 @@ function ViewModel.initialize(localPlayer)
 	local previousLook = camera.CFrame.LookVector
 
 	RunService.RenderStepped:Connect(function(deltaTime)
-		if not enabled or not currentModel or not currentModel.Parent or not currentRoot then
+		if not enabled or not currentModel or not currentModel.Parent then
 			return
 		end
 
@@ -377,21 +341,21 @@ function ViewModel.initialize(localPlayer)
 
 		local recoil = animationValues.Recoil.Value
 		local swing = animationValues.Swing.Value
-		local reload = animationValues.Reload.Value
 		local equip = animationValues.Equip.Value
 		local strike = currentIndex == 1 and math.max(0, -swing) or 0
-		local offset = Vector3.new(
-			1.1 + swayX + math.sin(bobTime * 0.5) * 0.02,
-			-0.65 + swayY + bobSpring - recoil * 0.12 - reload * 0.25 - equip * 0.8 - strike * 0.08,
-			-1.8 + recoil * 0.18 + equip * 0.3 - strike * 0.12
+		local animationOffset = Vector3.new(
+			swayX + math.sin(bobTime * 0.5) * 0.02,
+			swayY + bobSpring - recoil * 0.12 - equip * 0.8 - strike * 0.08,
+			recoil * 0.18 + equip * 0.3 - strike * 0.12
 		)
 		local swingPitch = currentIndex == 1 and swing * 0.7 or swing * 0.5
 		local rotation = CFrame.fromEulerAngles(
-			swingPitch + reload * 0.4 + equip * 0.5,
+			swingPitch + equip * 0.5,
 			swayX * 0.8 + swayRoll,
 			swing * 0.3 + swayRoll
 		)
-		setModelTransform(camera.CFrame * CFrame.new(offset) * rotation)
+		local config = WEAPON_MODEL_CONFIG[currentIndex] or WEAPON_MODEL_CONFIG[1]
+		setModelTransform(camera.CFrame * config.Transform * CFrame.new(animationOffset) * rotation)
 	end)
 end
 
@@ -412,9 +376,9 @@ end
 
 
 function ViewModel.setWeapon(index)
-	currentIndex = index
+	currentIndex = math.clamp(index, 1, 4)
 	if enabled then
-		buildModel(index)
+		buildModel(currentIndex)
 	end
 end
 
@@ -428,18 +392,9 @@ function ViewModel.playAction(index)
 		return
 	end
 	cancelSledgeAnimation()
-	local strength = index == 6 and 1 or (index == 5 and 0.8 or 0.45)
+	local strength = index == 2 and 0.65 or 0.35
 	animationValues.Recoil.Value = strength
-	tweenValue("Recoil", 0, index == 6 and 0.35 or 0.18)
-end
-
-
-function ViewModel.playReload()
-	if not enabled then
-		return
-	end
-	animationValues.Reload.Value = 1
-	tweenValue("Reload", 0, 0.8)
+	tweenValue("Recoil", 0, index == 2 and 0.3 or 0.18)
 end
 
 
