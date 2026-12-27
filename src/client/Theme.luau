@@ -29,6 +29,7 @@ Theme.WindowTransparency = 0.15
 Theme.SoundIds = {
 	Hover = "rbxassetid://1330467989",
 	Click = "rbxassetid://1330467990",
+	Error = "rbxassetid://1330467990",
 }
 
 local appearTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
@@ -81,6 +82,7 @@ function Theme.playUiSound(name, volume)
 		uiSounds[name] = sound
 	end
 	sound.Volume = volume or (name == "Hover" and 0.12 or 0.22)
+	sound.PlaybackSpeed = name == "Error" and 0.65 or 1
 	sound:Stop()
 	sound.TimePosition = 0
 	sound:Play()
@@ -230,9 +232,28 @@ function Theme.createButton(text, size, textSize, onClick)
 end
 
 
+-- Короткая вибрация Rotation не спорит с UIListLayout при заблокированной кнопке.
+local function shakeLockedButton(button)
+	local function tweenRotation(value, duration, completed)
+		local tween = TweenService:Create(button, TweenInfo.new(duration), { Rotation = value })
+		if completed then
+			tween.Completed:Connect(completed)
+		end
+		tween:Play()
+	end
+	tweenRotation(-3, 0.05, function()
+		tweenRotation(3, 0.05, function()
+			tweenRotation(-2, 0.05, function()
+				tweenRotation(0, 0.05)
+			end)
+		end)
+	end)
+end
+
+
 -- Сложная кнопка главного меню: подложка, индикатор, заголовок,
 -- описание, тактическая стрелка и звуки взаимодействия.
-function Theme.createMenuButton(title, description, size, onClick)
+function Theme.createMenuButton(title, description, size, onClick, locked)
 	local button = Instance.new("TextButton")
 	button.BackgroundColor3 = Theme.Colors.Graphite
 	button.BackgroundTransparency = 0.12
@@ -270,6 +291,17 @@ function Theme.createMenuButton(title, description, size, onClick)
 	arrow.Position = UDim2.fromOffset(arrowX, arrowY)
 	arrow.TextXAlignment = Enum.TextXAlignment.Center
 	arrow.Parent = button
+
+	if locked then
+		-- Кнопка остаётся Active, чтобы при клике показать ошибку и вибрацию.
+		button.BackgroundTransparency = 0.35
+		titleLabel.Text = "🔒 " .. title
+		titleLabel.TextColor3 = Theme.Colors.TextMuted
+		descriptionLabel.Text = "ЗАКРЫТО ДО СЛЕДУЮЩЕГО ОБНОВЛЕНИЯ"
+		descriptionLabel.TextColor3 = Theme.Colors.Accent
+		descriptionLabel.TextSize = 10
+		arrow.Text = ""
+	end
 
 	local baseSize = size
 	local isHovered = false
@@ -318,6 +350,9 @@ function Theme.createMenuButton(title, description, size, onClick)
 	end
 
 	button.MouseEnter:Connect(function()
+		if locked then
+			return
+		end
 		isHovered = true
 		updateButton()
 		updateIndicator()
@@ -325,6 +360,9 @@ function Theme.createMenuButton(title, description, size, onClick)
 		Theme.playUiSound("Hover")
 	end)
 	button.MouseLeave:Connect(function()
+		if locked then
+			return
+		end
 		isHovered = false
 		isPressed = false
 		updateButton()
@@ -332,15 +370,26 @@ function Theme.createMenuButton(title, description, size, onClick)
 		updateArrow()
 	end)
 	button.MouseButton1Down:Connect(function()
+		if locked then
+			return
+		end
 		isPressed = true
 		updateButton()
 		Theme.playUiSound("Click")
 	end)
 	button.MouseButton1Up:Connect(function()
+		if locked then
+			return
+		end
 		isPressed = false
 		updateButton()
 	end)
-	if onClick then
+	if locked then
+		button.Activated:Connect(function()
+			Theme.playUiSound("Error")
+			shakeLockedButton(button)
+		end)
+	elseif onClick then
 		button.Activated:Connect(onClick)
 	end
 	return button

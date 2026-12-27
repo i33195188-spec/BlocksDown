@@ -1,9 +1,14 @@
 -- Кинематографичный фон интерфейса: затемнение, виньетка, тактическая сетка
 -- и тонкие сканлайны. Все элементы не перехватывают ввод мыши.
 
+local TweenService = game:GetService("TweenService")
+
 local Theme = require(script.Parent.Theme)
 
 local Atmosphere = {}
+
+local fadeStates = setmetatable({}, { __mode = "k" })
+local fadeTweenInfo = TweenInfo.new(0.6, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 
 
 local function addTransparencyGradient(frame, rotation, startTransparency, endTransparency)
@@ -27,6 +32,27 @@ local function createEdge(parent, position, size, rotation, startTransparency, e
 	edge.Active = false
 	edge.Parent = parent
 	addTransparencyGradient(edge, rotation, startTransparency, endTransparency)
+end
+
+
+local function collectFadeInstances(root)
+	local result = {}
+	for _, descendant in ipairs(root:GetDescendants()) do
+		if descendant:IsA("Frame") and descendant.BackgroundTransparency < 1 then
+			table.insert(result, {
+				instance = descendant,
+				property = "BackgroundTransparency",
+				value = descendant.BackgroundTransparency,
+			})
+		elseif descendant:IsA("ImageLabel") and descendant.ImageTransparency < 1 then
+			table.insert(result, {
+				instance = descendant,
+				property = "ImageTransparency",
+				value = descendant.ImageTransparency,
+			})
+		end
+	end
+	return result
 end
 
 
@@ -94,7 +120,45 @@ function Atmosphere.create(parent)
 	createEdge(root, UDim2.fromOffset(0, 0), UDim2.new(0, 180, 1, 0), 0, 0, 1)
 	createEdge(root, UDim2.new(1, -180, 0, 0), UDim2.new(0, 180, 1, 0), 180, 0, 1)
 
+	fadeStates[root] = {
+		targetVisible = true,
+		instances = collectFadeInstances(root),
+	}
 	return root
+end
+
+
+local function fade(root, visible)
+	local state = fadeStates[root]
+	if not state then
+		return
+	end
+	state.targetVisible = visible
+	if visible then
+		root.Visible = true
+	end
+	for _, entry in ipairs(state.instances) do
+		TweenService:Create(entry.instance, fadeTweenInfo, {
+			[entry.property] = visible and entry.value or 1,
+		}):Play()
+	end
+	if not visible then
+		task.delay(0.65, function()
+			if state.targetVisible == false then
+				root.Visible = false
+			end
+		end)
+	end
+end
+
+
+function Atmosphere.fadeOut(root)
+	fade(root, false)
+end
+
+
+function Atmosphere.fadeIn(root)
+	fade(root, true)
 end
 
 

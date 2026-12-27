@@ -7,6 +7,7 @@ local SocialService = game:GetService("SocialService")
 local UserInputService = game:GetService("UserInputService")
 
 local Atmosphere = require(script.Parent.Atmosphere)
+local WelcomeWindow = require(script.Parent.WelcomeWindow)
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
 
@@ -21,10 +22,16 @@ function UiManager.create(dependencies)
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BlocksDownInterface"
 	screenGui.ResetOnSpawn = false
+	pcall(function()
+		screenGui.IgnoreGuiInset = true
+	end)
+	pcall(function()
+		screenGui.DisplayOrder = 100
+	end)
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
 	-- Фоновый слой создаётся первым, поэтому он находится под всеми окнами.
-	Atmosphere.create(screenGui)
+	local atmosphere = Atmosphere.create(screenGui)
 
 	local isInGame = false
 
@@ -40,8 +47,8 @@ function UiManager.create(dependencies)
 	local mainMenu = Instance.new("Frame")
 	mainMenu.Name = "MainMenu"
 	mainMenu.BackgroundTransparency = 1
-	mainMenu.Size = UDim2.fromOffset(420, 500)
-	mainMenu.Position = UDim2.new(0, 48, 0.5, -250)
+	mainMenu.Size = UDim2.fromOffset(420, 540)
+	mainMenu.Position = UDim2.new(0, 48, 0.5, -270)
 	mainMenu.Visible = false
 	mainMenu.Parent = screenGui
 
@@ -82,23 +89,25 @@ function UiManager.create(dependencies)
 	local menuButtons = Instance.new("Frame")
 	menuButtons.BackgroundTransparency = 1
 	menuButtons.Position = UDim2.fromOffset(0, 140)
-	menuButtons.Size = UDim2.fromOffset(320, 260)
+	menuButtons.Size = UDim2.fromOffset(320, 310)
 	menuButtons.Parent = menuContent
 
 	local menuLayout = Instance.new("UIListLayout")
 	menuLayout.FillDirection = Enum.FillDirection.Vertical
-	menuLayout.Padding = UDim.new(0, 12)
+	menuLayout.Padding = UDim.new(0, 10)
 	menuLayout.Parent = menuButtons
 
-	local sandboxButton = Theme.createMenuButton("ПЕСОЧНИЦА", "Свободная постройка и разрушение", UDim2.fromOffset(320, 76))
+	local sandboxButton = Theme.createMenuButton("ПЕСОЧНИЦА", "Свободная постройка и разрушение", UDim2.fromOffset(320, 68))
 	sandboxButton.Parent = menuButtons
-	local multiplayerButton = Theme.createMenuButton("МУЛЬТИПЛЕЕР", "Игроки сервера и приглашения", UDim2.fromOffset(320, 76))
+	local questsButton = Theme.createMenuButton("КВЕСТЫ", "", UDim2.fromOffset(320, 68), nil, true)
+	questsButton.Parent = menuButtons
+	local multiplayerButton = Theme.createMenuButton("МУЛЬТИПЛЕЕР", "", UDim2.fromOffset(320, 68), nil, true)
 	multiplayerButton.Parent = menuButtons
-	local settingsButton = Theme.createMenuButton("НАСТРОЙКИ", "Управление, графика и камера", UDim2.fromOffset(320, 76))
+	local settingsButton = Theme.createMenuButton("НАСТРОЙКИ", "Управление, графика и камера", UDim2.fromOffset(320, 68))
 	settingsButton.Parent = menuButtons
 
 	local footerLabel = Theme.createLabel("ВЫБЕРИТЕ РЕЖИМ // ESC ДЛЯ ВОЗВРАТА", 11, Theme.Colors.TextMuted, Theme.Fonts.Medium)
-	footerLabel.Position = UDim2.fromOffset(0, 424)
+	footerLabel.Position = UDim2.fromOffset(0, 466)
 	footerLabel.Parent = menuContent
 
 	-- Лёгкий параллакс левого меню: курсор смещает контейнер в противоположную сторону.
@@ -361,22 +370,22 @@ function UiManager.create(dependencies)
 	end
 	updateStatusBar()
 
+	-- Предупреждение создаётся последним, поэтому отображается поверх меню.
+	local welcomeWindow = WelcomeWindow.create(screenGui)
+
 	-- ===== Поведение кнопок =====
 	sandboxButton.Activated:Connect(function()
 		isInGame = true
 		updateStatusBar()
+		Atmosphere.fadeOut(atmosphere)
+		Theme.hide(welcomeWindow)
+		if dependencies.weapons then
+			dependencies.weapons.setEnabled(true)
+		end
 		closeWindow(mainMenu)
 		closeWindow(multiplayerWindow)
 		closeWindow(settingsWindow)
 		camera.enterFirstPerson()
-	end)
-	multiplayerButton.Activated:Connect(function()
-		if multiplayerWindow.Visible then
-			closeWindow(multiplayerWindow)
-		else
-			refreshPlayerList()
-			openWindow(multiplayerWindow)
-		end
 	end)
 	settingsButton.Activated:Connect(function()
 		if settingsWindow.Visible then
@@ -414,13 +423,18 @@ function UiManager.create(dependencies)
 		elseif isInGame then
 			isInGame = false
 			updateStatusBar()
+			Atmosphere.fadeIn(atmosphere)
+			if dependencies.weapons then
+				dependencies.weapons.setEnabled(false)
+			end
 			camera.enterOrbit()
 			openWindow(mainMenu)
 		end
 	end)
 
-	-- Стартовое состояние: главное меню и плавное появление.
+	-- Стартовое состояние: главное меню, атмосфера и окно предупреждения.
 	openWindow(mainMenu)
+	Theme.show(welcomeWindow)
 
 	return {
 		openMainMenu = function()
