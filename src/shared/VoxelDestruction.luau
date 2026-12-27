@@ -3,7 +3,6 @@
 -- оставшиеся блоки, а внутри радиуса создаются отдельные физические воксели.
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 
 local VoxelDestruction = {}
 
@@ -45,10 +44,12 @@ function VoxelDestruction.isIndestructible(part)
 	if not part or not part:IsA("BasePart") then
 		return true
 	end
-	if part:IsA("SpawnLocation") or isPlayerPart(part) or nameContains(part, "spawn") then
+	-- Проверяем полное имя всей цепочки родителей, включая Basalt в название модели.
+	local fullName = string.lower(part:GetFullName())
+	if part.Material == Enum.Material.Basalt or string.find(fullName, "basalt") then
 		return true
 	end
-	if part.Material == Enum.Material.Basalt or nameContains(part, "basalt") then
+	if part:IsA("SpawnLocation") or isPlayerPart(part) or nameContains(part, "spawn") then
 		return true
 	end
 	if nameContains(part, "blocksdownviewmodel") then
@@ -251,91 +252,6 @@ local function carvePart(part, center, radius, budget)
 end
 
 
-local MAX_STRUCTURAL_PARTS = 30
-
-
-local function isSupported(part, parts)
-	local bottom = part.Position.Y - part.Size.Y * 0.5
-	for _, support in ipairs(parts) do
-		if support ~= part and support.Anchored and not isPlayerPart(support) then
-			local top = support.Position.Y + support.Size.Y * 0.5
-			local verticalGap = bottom - top
-			local overlapX = math.abs(part.Position.X - support.Position.X) <= (part.Size.X + support.Size.X) * 0.45
-			local overlapZ = math.abs(part.Position.Z - support.Position.Z) <= (part.Size.Z + support.Size.Z) * 0.45
-			if verticalGap >= -0.6 and verticalGap <= 1.5 and overlapX and overlapZ then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-
-local function shatterFallingPart(part, startY)
-	local connection = nil
-	connection = RunService.Heartbeat:Connect(function()
-		if not part.Parent then
-			connection:Disconnect()
-			return
-		end
-		if part.Position.Y < startY - 1.5 and part.AssemblyLinearVelocity.Y < -4 then
-			connection:Disconnect()
-			VoxelDestruction.destroyInRadius(part.Position, 2, "Medium", part)
-			if part.Parent then
-				part:Destroy()
-			end
-		end
-	end)
-	task.delay(6, function()
-		if connection then
-			connection:Disconnect()
-		end
-	end)
-end
-
-
-local function releasePart(part)
-	if not part.Parent or not part.Anchored or VoxelDestruction.isIndestructible(part)
-		or part.Name == "VoxelDebris" or part.Name == "VoxelEffect" then
-		return
-	end
-	part.Anchored = false
-	part.AssemblyLinearVelocity = part.AssemblyLinearVelocity + Vector3.new(
-		math.random(-1, 1),
-		0,
-		math.random(-1, 1)
-	)
-	part.AssemblyAngularVelocity = Vector3.new(
-		math.random(-1, 1),
-		math.random(-1, 1),
-		math.random(-1, 1)
-	) * 2
-	shatterFallingPart(part, part.Position.Y)
-end
-
-
--- Упрощённая структурная целостность: деталь без опоры снизу теряет Anchored.
-local function releaseUnsupportedParts(center, radius)
-	local parts = workspace:GetPartBoundsInRadius(center, radius * 2 + 6)
-	local released = 0
-	for _, part in ipairs(parts) do
-		if released >= MAX_STRUCTURAL_PARTS then
-			break
-		end
-		if part.Anchored
-			and not VoxelDestruction.isIndestructible(part)
-			and part.Name ~= "VoxelDebris"
-			and part.Name ~= "VoxelEffect"
-			and part.Position.Y > center.Y + 0.5
-			and (part.Position - center).Magnitude <= radius * 2 + 6
-			and not isSupported(part, parts) then
-			releasePart(part)
-			released += 1
-		end
-	end
-end
-
-
 -- Разрушает все подходящие детали в радиусе, начиная с primaryPart.
 function VoxelDestruction.destroyInRadius(center, radius, quality, primaryPart)
 	local budget = { Remaining = QUALITY_LIMITS[quality] or QUALITY_LIMITS.Medium }
@@ -361,9 +277,6 @@ function VoxelDestruction.destroyInRadius(center, radius, quality, primaryPart)
 	end
 	for _, part in ipairs(partsInRadius) do
 		process(part)
-	end
-	if radius >= 1 then
-		releaseUnsupportedParts(center, radius)
 	end
 end
 

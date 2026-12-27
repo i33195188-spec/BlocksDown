@@ -1,6 +1,6 @@
 -- Локальная 3D-модель инструмента в правой нижней части экрана.
--- Модели собраны из отдельных деталей с материалами и индикаторами.
--- Покачивание, sway, доставание и действия анимируются через CFrame и TweenService.
+-- Каждая деталь хранит локальное CFrame относительно Handle, поэтому модель
+-- остаётся собранной при покачивании, sway, отдаче и смене инструмента.
 
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -12,15 +12,31 @@ local camera = nil
 local enabled = false
 local currentIndex = 1
 local currentModel = nil
+local currentHandle = nil
+local currentDetails = {}
 local animationValues = nil
 local animationTweens = {}
 
 local GRAPHITE = Color3.fromRGB(45, 50, 55)
 local DARK = Color3.fromRGB(22, 26, 30)
+local METAL = Color3.fromRGB(125, 130, 135)
 local ACCENT = Color3.fromRGB(245, 175, 25)
 local WOOD = Color3.fromRGB(125, 82, 45)
-local RED = Color3.fromRGB(170, 55, 45)
+local LIGHT_WOOD = Color3.fromRGB(190, 145, 90)
+local RED = Color3.fromRGB(180, 55, 45)
+local BLUE = Color3.fromRGB(45, 110, 210)
+local COPPER = Color3.fromRGB(190, 120, 60)
+local GREEN = Color3.fromRGB(45, 75, 55)
 local WHITE = Color3.fromRGB(225, 230, 232)
+local BLACK = Color3.fromRGB(15, 15, 18)
+
+-- WoodPlanks доступен не во всех версиях Studio, поэтому используем безопасный fallback.
+local WOOD_PLANKS = Enum.Material.Wood
+pcall(function()
+	WOOD_PLANKS = Enum.Material.WoodPlanks
+end)
+
+local FORWARD_CYLINDER_ROTATION = CFrame.Angles(math.pi / 2, 0, 0)
 
 
 local function createAnimationValue(name)
@@ -32,67 +48,69 @@ local function createAnimationValue(name)
 end
 
 
-local FORWARD_CYLINDER_ROTATION = CFrame.fromEulerAngles(math.pi / 2, 0, 0)
-
-
--- Все детали добавляются в иерархию Handle. Локальный CFrame задаётся
--- относительно handle.CFrame, цилиндры смотрят вдоль направления взгляда -Z.
-local function addPart(handle, name, shape, size, offset, color, material, rotation)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Shape = shape
-	-- В вызовах размер цилиндра задаётся как (диаметр, диаметр, длина);
-	-- Roblox ожидает высоту цилиндра в локальной Y.
-	part.Size = shape == Enum.PartType.Cylinder and Vector3.new(size.X, size.Z, size.Y) or size
-	part.Color = color
-	part.Material = material
-	local finalRotation = rotation or (shape == Enum.PartType.Cylinder and FORWARD_CYLINDER_ROTATION or CFrame.identity)
+local function configurePart(part)
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false
 	part.Massless = true
 	part.CastShadow = false
+end
+
+
+-- Регистрирует деталь с точным локальным преобразованием относительно Handle.
+local function registerDetail(handle, part, offset, rotation)
+	local localCFrame = CFrame.new(offset) * (rotation or CFrame.identity)
 	part.Parent = handle
-	part.CFrame = handle.CFrame * CFrame.new(offset) * finalRotation
+	part.CFrame = handle.CFrame * localCFrame
+	table.insert(currentDetails, { Part = part, LocalCFrame = localCFrame })
 	return part
 end
 
 
-local function addSpark(part, color)
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, color),
-		ColorSequenceKeypoint.new(1, color),
-	})
-	emitter.Lifetime = NumberRange.new(0.15, 0.4)
-	emitter.Rate = 24
-	emitter.Speed = NumberRange.new(1, 3)
-	emitter.SpreadAngle = Vector2.new(25, 25)
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.18),
-		NumberSequenceKeypoint.new(1, 0.03),
-	})
-	emitter.LightEmission = 1
-	emitter.Parent = part
+local function addBlock(handle, name, size, offset, color, material)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = Enum.PartType.Block
+	part.Size = size
+	part.Color = color
+	part.Material = material
+	configurePart(part)
+	return registerDetail(handle, part, offset)
 end
 
 
-local function addGlowLight(part, color)
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Brightness = 1.2
-	light.Range = 2
-	light.Parent = part
+local function addCylinder(handle, name, diameter, length, offset, color, material)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = Enum.PartType.Cylinder
+	-- Высота цилиндра всегда находится в локальной Y; поворот направляет её вдоль -Z.
+	part.Size = Vector3.new(diameter, length, diameter)
+	part.Color = color
+	part.Material = material
+	configurePart(part)
+	return registerDetail(handle, part, offset, FORWARD_CYLINDER_ROTATION)
+end
+
+
+local function addBall(handle, name, diameter, offset, color, material)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = Enum.PartType.Ball
+	part.Size = Vector3.new(diameter, diameter, diameter)
+	part.Color = color
+	part.Material = material
+	configurePart(part)
+	return registerDetail(handle, part, offset)
 end
 
 
 local function startBlinking(part)
 	task.spawn(function()
-		while part.Parent do
+		while part.Parent and camera and part:IsDescendantOf(camera) do
 			part.Transparency = 0.05
 			task.wait(0.35)
-			if not part.Parent then
+			if not part.Parent or not part:IsDescendantOf(camera) then
 				break
 			end
 			part.Transparency = 0.75
@@ -114,12 +132,117 @@ local function tweenValue(name, target, duration)
 end
 
 
--- Процедурные детальные модели не требуют внешних mesh-ассетов.
+-- Все преобразования применяются через Handle и сохранённые локальные CFrame.
+local function setModelTransform(target)
+	if not currentHandle or not currentHandle.Parent then
+		return
+	end
+	currentHandle.CFrame = target
+	for _, detail in ipairs(currentDetails) do
+		if detail.Part.Parent then
+			detail.Part.CFrame = currentHandle.CFrame * detail.LocalCFrame
+		end
+	end
+end
+
+
+local function buildSledge(handle)
+	addBlock(handle, "WoodHandle", Vector3.new(0.14, 0.14, 1.35), Vector3.new(0, -0.1, 0), WOOD, Enum.Material.Wood)
+	addBlock(handle, "HammerHead", Vector3.new(0.78, 0.34, 0.34), Vector3.new(0, 0, -0.72), METAL, Enum.Material.Metal)
+	addBlock(handle, "Grip", Vector3.new(0.2, 0.2, 0.42), Vector3.new(0, -0.1, 0.45), DARK, Enum.Material.Rubber)
+end
+
+
+local function buildC4(handle)
+	addBlock(handle, "Charge", Vector3.new(0.65, 0.32, 0.42), Vector3.new(0, 0, -0.25), GRAPHITE, Enum.Material.SmoothPlastic)
+	addBlock(handle, "StrapLeft", Vector3.new(0.08, 0.36, 0.44), Vector3.new(-0.2, 0, -0.25), BLACK, Enum.Material.Rubber)
+	addBlock(handle, "StrapRight", Vector3.new(0.08, 0.36, 0.44), Vector3.new(0.2, 0, -0.25), BLACK, Enum.Material.Rubber)
+	local led = addBall(handle, "Led", 0.1, Vector3.new(0, 0.22, -0.35), Color3.fromRGB(255, 70, 45), Enum.Material.Neon)
+	startBlinking(led)
+end
+
+
+local function buildBurner(handle)
+	addCylinder(handle, "GasTank", 0.42, 0.75, Vector3.new(0, 0, 0), BLUE, Enum.Material.Metal)
+	addCylinder(handle, "CopperNozzle", 0.08, 0.65, Vector3.new(0, 0, -0.65), COPPER, Enum.Material.Metal)
+	addCylinder(handle, "NozzleTip", 0.14, 0.16, Vector3.new(0, 0, -1.02), DARK, Enum.Material.Metal)
+	addBlock(handle, "Grip", Vector3.new(0.18, 0.3, 0.2), Vector3.new(0, -0.28, 0.2), DARK, Enum.Material.Rubber)
+end
+
+
+local function buildExtinguisher(handle)
+	addCylinder(handle, "Tank", 0.5, 0.9, Vector3.new(0, 0, 0), RED, Enum.Material.SmoothPlastic)
+	addCylinder(handle, "Top", 0.22, 0.18, Vector3.new(0, 0, 0.5), DARK, Enum.Material.Metal)
+	addBlock(handle, "Handle", Vector3.new(0.18, 0.3, 0.18), Vector3.new(0, 0.35, 0.25), DARK, Enum.Material.Rubber)
+	addCylinder(handle, "Hose", 0.07, 0.7, Vector3.new(0.3, -0.1, -0.45), BLACK, Enum.Material.Rubber)
+	addCylinder(handle, "Nozzle", 0.14, 0.25, Vector3.new(0.3, -0.1, -0.9), GRAPHITE, Enum.Material.Metal)
+	addBall(handle, "Gauge", 0.16, Vector3.new(-0.25, 0.22, -0.25), WHITE, Enum.Material.SmoothPlastic)
+end
+
+
+local function buildShotgun(handle)
+	addCylinder(handle, "Barrel", 0.13, 1.45, Vector3.new(0, 0.1, -0.65), DARK, Enum.Material.Metal)
+	addBlock(handle, "Receiver", Vector3.new(0.32, 0.3, 0.6), Vector3.new(0, 0, 0.25), GRAPHITE, Enum.Material.Metal)
+	addBlock(handle, "ForeEnd", Vector3.new(0.22, 0.18, 0.5), Vector3.new(0, -0.1, -0.45), WOOD, Enum.Material.Wood)
+	addBlock(handle, "Stock", Vector3.new(0.28, 0.3, 0.65), Vector3.new(0, -0.1, 0.85), WOOD, Enum.Material.Wood)
+	addBlock(handle, "Grip", Vector3.new(0.18, 0.32, 0.2), Vector3.new(0, -0.25, 0.35), DARK, Enum.Material.Rubber)
+end
+
+
+local function buildRPG(handle)
+	addCylinder(handle, "LaunchTube", 0.26, 1.7, Vector3.new(0, 0, -0.35), GREEN, Enum.Material.Metal)
+	addCylinder(handle, "Rear", 0.32, 0.25, Vector3.new(0, 0, 0.65), DARK, Enum.Material.Metal)
+	-- Enum.PartType.Cone не существует: конус приближаем цилиндром и закруглённым наконечником.
+	addCylinder(handle, "Warhead", 0.4, 0.5, Vector3.new(0, 0, -1.25), GREEN, Enum.Material.Metal)
+	addBall(handle, "WarheadTip", 0.28, Vector3.new(0, 0, -1.58), ACCENT, Enum.Material.Metal)
+	addBlock(handle, "Sight", Vector3.new(0.12, 0.18, 0.3), Vector3.new(0, 0.3, -0.1), DARK, Enum.Material.Metal)
+	addBlock(handle, "Grip", Vector3.new(0.18, 0.35, 0.2), Vector3.new(0, -0.25, 0.25), DARK, Enum.Material.Rubber)
+end
+
+
+local function buildDynamite(handle)
+	for index, x in ipairs({ -0.2, 0, 0.2 }) do
+		addCylinder(handle, "DynamiteStick" .. index, 0.18, 0.65, Vector3.new(x, 0, -0.25), RED, Enum.Material.Wood)
+	end
+	addBlock(handle, "TapeA", Vector3.new(0.68, 0.2, 0.08), Vector3.new(0, 0, -0.05), BLACK, Enum.Material.Rubber)
+	addBlock(handle, "TapeB", Vector3.new(0.68, 0.2, 0.08), Vector3.new(0, 0, -0.45), BLACK, Enum.Material.Rubber)
+	addBlock(handle, "Fuse", Vector3.new(0.04, 0.35, 0.04), Vector3.new(0, 0.28, -0.25), WHITE, Enum.Material.Rubber)
+end
+
+
+local function buildPlanks(handle)
+	addBlock(handle, "PlankA", Vector3.new(0.55, 0.1, 1.2), Vector3.new(0, 0, -0.35), LIGHT_WOOD, WOOD_PLANKS)
+	addBlock(handle, "PlankB", Vector3.new(0.55, 0.1, 1.2), Vector3.new(0, 0.14, -0.35), LIGHT_WOOD, WOOD_PLANKS)
+end
+
+
+local function buildFirecracker(handle)
+	addCylinder(handle, "Body", 0.18, 0.5, Vector3.new(0, 0, -0.25), RED, Enum.Material.SmoothPlastic)
+	addCylinder(handle, "Band", 0.2, 0.07, Vector3.new(0, 0, -0.1), BLACK, Enum.Material.Rubber)
+	addBlock(handle, "Fuse", Vector3.new(0.03, 0.25, 0.03), Vector3.new(0.08, 0.22, -0.25), WHITE, Enum.Material.Rubber)
+end
+
+
+local BUILDERS = {
+	buildSledge,
+	buildC4,
+	buildBurner,
+	buildExtinguisher,
+	buildShotgun,
+	buildRPG,
+	buildDynamite,
+	buildPlanks,
+	buildFirecracker,
+}
+
+
 local function buildModel(index)
 	if currentModel then
 		currentModel:Destroy()
-		currentModel = nil
 	end
+	currentModel = nil
+	currentHandle = nil
+	currentDetails = {}
 
 	local model = Instance.new("Model")
 	model.Name = "BlocksDownViewModel"
@@ -132,97 +255,16 @@ local function buildModel(index)
 	handle.Color = DARK
 	handle.Material = Enum.Material.SmoothPlastic
 	handle.Transparency = 0.15
-	handle.Anchored = true
-	handle.CanCollide = false
-	handle.CanQuery = false
-	handle.CanTouch = false
+	configurePart(handle)
 	handle.CFrame = camera.CFrame * CFrame.new(1.1, -0.65, -1.8)
 	handle.Parent = model
 	model.PrimaryPart = handle
 
-	if index == 1 then
-		-- Кувалда: рукоятка, обрезиненный grip, усиленная голова и неоновая метка.
-		addPart(handle, "Shaft", Enum.PartType.Block, Vector3.new(0.16, 0.16, 1.35), Vector3.new(0, -0.1, 0), WOOD, Enum.Material.Wood)
-		addPart(handle, "Grip", Enum.PartType.Block, Vector3.new(0.21, 0.21, 0.45), Vector3.new(0, -0.1, 0.45), DARK, Enum.Material.SmoothPlastic)
-		addPart(handle, "Head", Enum.PartType.Block, Vector3.new(0.8, 0.38, 0.42), Vector3.new(0, 0, -0.65), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "HeadLeft", Enum.PartType.Block, Vector3.new(0.18, 0.48, 0.48), Vector3.new(-0.42, 0, -0.65), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "HeadRight", Enum.PartType.Block, Vector3.new(0.18, 0.48, 0.48), Vector3.new(0.42, 0, -0.65), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "Accent", Enum.PartType.Block, Vector3.new(0.82, 0.06, 0.08), Vector3.new(0, 0.22, -0.65), ACCENT, Enum.Material.Neon)
-	elseif index == 2 then
-		-- C4: корпус, панель, провод, мигающий диод и индикатор заряда.
-		addPart(handle, "Charge", Enum.PartType.Block, Vector3.new(0.65, 0.32, 0.42), Vector3.new(0, 0, -0.25), Color3.fromRGB(65, 85, 60), Enum.Material.SmoothPlastic)
-		addPart(handle, "Panel", Enum.PartType.Block, Vector3.new(0.5, 0.06, 0.3), Vector3.new(0, 0.19, -0.25), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "Wire", Enum.PartType.Cylinder, Vector3.new(0.05, 0.05, 0.45), Vector3.new(0.2, 0.2, -0.25), ACCENT, Enum.Material.Rubber, CFrame.fromEulerAngles(math.pi / 2, 0, 0))
-		local led = addPart(handle, "Led", Enum.PartType.Ball, Vector3.new(0.1, 0.1, 0.1), Vector3.new(-0.2, 0.2, -0.4), Color3.fromRGB(255, 70, 45), Enum.Material.Neon)
-		addPart(handle, "Display", Enum.PartType.Block, Vector3.new(0.22, 0.12, 0.04), Vector3.new(0, 0.22, -0.1), Color3.fromRGB(80, 255, 130), Enum.Material.Neon)
-		startBlinking(led)
-		addGlowLight(led, Color3.fromRGB(255, 70, 45))
-	elseif index == 3 then
-		-- Горелка: баллон, хомуты, сопло, манометр и рукоятка.
-		addPart(handle, "Tank", Enum.PartType.Cylinder, Vector3.new(0.42, 0.42, 0.85), Vector3.new(0, 0, 0), RED, Enum.Material.Metal)
-		addPart(handle, "TankBand", Enum.PartType.Cylinder, Vector3.new(0.45, 0.45, 0.12), Vector3.new(0, 0, 0.2), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "Nozzle", Enum.PartType.Cylinder, Vector3.new(0.1, 0.1, 0.75), Vector3.new(0, 0, -0.7), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "Tip", Enum.PartType.Cylinder, Vector3.new(0.16, 0.16, 0.18), Vector3.new(0, 0, -1.1), ACCENT, Enum.Material.Neon)
-		addPart(handle, "Gauge", Enum.PartType.Ball, Vector3.new(0.16, 0.16, 0.08), Vector3.new(0.25, 0.2, -0.1), WHITE, Enum.Material.SmoothPlastic)
-		addPart(handle, "Needle", Enum.PartType.Block, Vector3.new(0.03, 0.12, 0.03), Vector3.new(0.25, 0.25, -0.1), RED, Enum.Material.Metal)
-		addPart(handle, "Grip", Enum.PartType.Block, Vector3.new(0.18, 0.35, 0.18), Vector3.new(0, -0.3, 0.25), DARK, Enum.Material.Rubber)
-	elseif index == 4 then
-		-- Огнетушитель: баллон, шланг, сопло, манометр и яркая этикетка.
-		addPart(handle, "Tank", Enum.PartType.Cylinder, Vector3.new(0.5, 0.5, 1.0), Vector3.new(0, 0, 0), RED, Enum.Material.Metal)
-		addPart(handle, "Top", Enum.PartType.Cylinder, Vector3.new(0.25, 0.25, 0.18), Vector3.new(0, 0.55, 0), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "Hose", Enum.PartType.Cylinder, Vector3.new(0.08, 0.08, 0.85), Vector3.new(0.3, -0.1, -0.45), DARK, Enum.Material.Rubber, CFrame.fromEulerAngles(math.pi / 2, 0, 0))
-		addPart(handle, "Nozzle", Enum.PartType.Cylinder, Vector3.new(0.14, 0.14, 0.25), Vector3.new(0.3, -0.1, -0.95), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "Gauge", Enum.PartType.Ball, Vector3.new(0.18, 0.18, 0.08), Vector3.new(-0.25, 0.25, -0.25), WHITE, Enum.Material.SmoothPlastic)
-		addPart(handle, "Needle", Enum.PartType.Block, Vector3.new(0.03, 0.14, 0.03), Vector3.new(-0.25, 0.3, -0.25), RED, Enum.Material.Metal)
-		addPart(handle, "Label", Enum.PartType.Block, Vector3.new(0.3, 0.18, 0.03), Vector3.new(0, 0, -0.52), ACCENT, Enum.Material.SmoothPlastic)
-	elseif index == 5 then
-		-- Дробовик: ствол, подствольный магазин, цевьё, прицел и приклад.
-		addPart(handle, "Barrel", Enum.PartType.Cylinder, Vector3.new(0.14, 0.14, 1.45), Vector3.new(0, 0.12, -0.65), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "UnderBarrel", Enum.PartType.Cylinder, Vector3.new(0.1, 0.1, 1.1), Vector3.new(0, -0.08, -0.55), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "Receiver", Enum.PartType.Block, Vector3.new(0.34, 0.32, 0.65), Vector3.new(0, 0, 0.25), DARK, Enum.Material.Metal)
-		addPart(handle, "Stock", Enum.PartType.Block, Vector3.new(0.3, 0.32, 0.65), Vector3.new(0, -0.1, 0.85), WOOD, Enum.Material.Wood)
-		addPart(handle, "Grip", Enum.PartType.Block, Vector3.new(0.2, 0.35, 0.22), Vector3.new(0, -0.25, 0.35), DARK, Enum.Material.SmoothPlastic)
-		addPart(handle, "Pump", Enum.PartType.Cylinder, Vector3.new(0.2, 0.2, 0.45), Vector3.new(0, -0.12, -0.45), WOOD, Enum.Material.Wood)
-		addPart(handle, "SightBase", Enum.PartType.Block, Vector3.new(0.12, 0.08, 0.25), Vector3.new(0, 0.3, -0.25), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "SightPost", Enum.PartType.Block, Vector3.new(0.04, 0.16, 0.04), Vector3.new(0, 0.42, -0.35), ACCENT, Enum.Material.Neon)
-	elseif index == 6 then
-		-- РПГ: тубус, боевая часть, прицел, рукоятка и неоновая полоса.
-		addPart(handle, "Tube", Enum.PartType.Cylinder, Vector3.new(0.26, 0.26, 1.7), Vector3.new(0, 0, -0.35), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "Rear", Enum.PartType.Cylinder, Vector3.new(0.32, 0.32, 0.25), Vector3.new(0, 0, 0.65), DARK, Enum.Material.Metal)
-		addPart(handle, "Warhead", Enum.PartType.Cylinder, Vector3.new(0.4, 0.4, 0.55), Vector3.new(0, 0, -1.25), ACCENT, Enum.Material.Metal)
-		addPart(handle, "WarheadTip", Enum.PartType.Ball, Vector3.new(0.32, 0.32, 0.32), Vector3.new(0, 0, -1.6), ACCENT, Enum.Material.Neon)
-		addPart(handle, "Sight", Enum.PartType.Block, Vector3.new(0.12, 0.18, 0.3), Vector3.new(0, 0.3, -0.1), GRAPHITE, Enum.Material.Metal)
-		addPart(handle, "SightRing", Enum.PartType.Cylinder, Vector3.new(0.16, 0.16, 0.06), Vector3.new(0, 0.42, -0.1), ACCENT, Enum.Material.Neon, CFrame.fromEulerAngles(math.pi / 2, 0, 0))
-		addPart(handle, "Grip", Enum.PartType.Block, Vector3.new(0.18, 0.35, 0.2), Vector3.new(0, -0.25, 0.25), DARK, Enum.Material.Rubber)
-		addPart(handle, "Accent", Enum.PartType.Block, Vector3.new(0.28, 0.05, 1.2), Vector3.new(0, 0.27, -0.35), ACCENT, Enum.Material.Neon)
-	elseif index == 7 then
-		-- Динамит: шашки, металлические хомуты, фитиль и живые искры.
-		addPart(handle, "Dynamite", Enum.PartType.Cylinder, Vector3.new(0.32, 0.32, 0.85), Vector3.new(0, 0, -0.25), RED, Enum.Material.Wood)
-		addPart(handle, "BandA", Enum.PartType.Cylinder, Vector3.new(0.34, 0.34, 0.1), Vector3.new(0, 0, -0.05), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "BandB", Enum.PartType.Cylinder, Vector3.new(0.34, 0.34, 0.1), Vector3.new(0, 0, -0.45), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "Fuse", Enum.PartType.Cylinder, Vector3.new(0.05, 0.05, 0.45), Vector3.new(0.15, 0.25, -0.25), DARK, Enum.Material.Rubber)
-		local spark = addPart(handle, "Spark", Enum.PartType.Ball, Vector3.new(0.08, 0.08, 0.08), Vector3.new(0.15, 0.48, -0.25), Color3.fromRGB(255, 140, 35), Enum.Material.Neon)
-		addSpark(spark, Color3.fromRGB(255, 140, 35))
-		addPart(handle, "Label", Enum.PartType.Block, Vector3.new(0.22, 0.16, 0.03), Vector3.new(0, 0, -0.7), ACCENT, Enum.Material.SmoothPlastic)
-	elseif index == 8 then
-		-- Доски: две заготовки, гвозди и верёвка для быстрого моста.
-		addPart(handle, "PlankA", Enum.PartType.Block, Vector3.new(0.22, 0.12, 1.4), Vector3.new(-0.15, 0, -0.35), WOOD, Enum.Material.Wood)
-		addPart(handle, "PlankB", Enum.PartType.Block, Vector3.new(0.22, 0.12, 1.4), Vector3.new(0.15, 0.15, -0.35), WOOD, Enum.Material.Wood)
-		addPart(handle, "NailA", Enum.PartType.Cylinder, Vector3.new(0.04, 0.04, 0.25), Vector3.new(-0.15, 0.1, -0.8), GRAPHITE, Enum.Material.DiamondPlate, CFrame.fromEulerAngles(math.pi / 2, 0, 0))
-		addPart(handle, "NailB", Enum.PartType.Cylinder, Vector3.new(0.04, 0.04, 0.25), Vector3.new(0.15, 0.25, -0.8), GRAPHITE, Enum.Material.DiamondPlate, CFrame.fromEulerAngles(math.pi / 2, 0, 0))
-		addPart(handle, "Rope", Enum.PartType.Cylinder, Vector3.new(0.04, 0.04, 0.7), Vector3.new(0, 0.2, -0.1), DARK, Enum.Material.Rubber, CFrame.fromEulerAngles(0, 0, math.pi / 2))
-		addPart(handle, "Accent", Enum.PartType.Block, Vector3.new(0.5, 0.04, 0.08), Vector3.new(0, 0.22, -0.35), ACCENT, Enum.Material.Neon)
-	else
-		-- Петарда: компактный корпус, хомут, фитиль и искра.
-		addPart(handle, "Firecracker", Enum.PartType.Cylinder, Vector3.new(0.2, 0.2, 0.6), Vector3.new(0, 0, -0.25), RED, Enum.Material.Wood)
-		addPart(handle, "Band", Enum.PartType.Cylinder, Vector3.new(0.22, 0.22, 0.08), Vector3.new(0, 0, -0.1), GRAPHITE, Enum.Material.DiamondPlate)
-		addPart(handle, "Fuse", Enum.PartType.Cylinder, Vector3.new(0.04, 0.04, 0.3), Vector3.new(0.1, 0.2, -0.25), DARK, Enum.Material.Rubber)
-		local spark = addPart(handle, "Spark", Enum.PartType.Ball, Vector3.new(0.07, 0.07, 0.07), Vector3.new(0.1, 0.36, -0.25), Color3.fromRGB(255, 140, 35), Enum.Material.Neon)
-		addSpark(spark, Color3.fromRGB(255, 140, 35))
-		addPart(handle, "Label", Enum.PartType.Block, Vector3.new(0.16, 0.12, 0.03), Vector3.new(0, 0, -0.56), ACCENT, Enum.Material.SmoothPlastic)
-	end
-
 	currentModel = model
+	currentHandle = handle
+	local builder = BUILDERS[index] or BUILDERS[1]
+	builder(handle)
+
 	if animationValues then
 		animationValues.Equip.Value = 1
 		tweenValue("Equip", 0, 0.35)
@@ -251,7 +293,7 @@ function ViewModel.initialize(localPlayer)
 	local previousLook = camera.CFrame.LookVector
 
 	RunService.RenderStepped:Connect(function(deltaTime)
-		if not enabled or not currentModel or not currentModel.Parent then
+		if not enabled or not currentModel or not currentModel.Parent or not currentHandle then
 			return
 		end
 
@@ -296,7 +338,7 @@ function ViewModel.initialize(localPlayer)
 			swayX * 0.8 + swayRoll,
 			swing * 0.3 + swayRoll
 		)
-		currentModel:PivotTo(camera.CFrame * CFrame.new(offset) * rotation)
+		setModelTransform(camera.CFrame * CFrame.new(offset) * rotation)
 	end)
 end
 

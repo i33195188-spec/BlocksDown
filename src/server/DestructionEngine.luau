@@ -352,7 +352,7 @@ local function launchRocket(player, origin, direction, quality)
 	local rocket = Instance.new("Part")
 	rocket.Name = "RPG Rocket"
 	rocket.Shape = Enum.PartType.Cylinder
-	rocket.Size = Vector3.new(0.35, 0.35, 0.9)
+	rocket.Size = Vector3.new(0.35, 0.9, 0.35)
 	rocket.Color = Color3.fromRGB(70, 75, 80)
 	rocket.Material = Enum.Material.Metal
 	rocket.Anchored = false
@@ -360,8 +360,14 @@ local function launchRocket(player, origin, direction, quality)
 	rocket.CanQuery = false
 	rocket.CanTouch = false
 	rocket.CFrame = CFrame.lookAt(origin + direction * 2, origin + direction * 3)
+		* CFrame.Angles(math.pi / 2, 0, 0)
 	rocket.Parent = workspace
-	rocket.Velocity = direction * 45
+	rocket.AssemblyLinearVelocity = direction * 45
+
+	-- Компенсация гравитации удерживает ракету на линии прицела, без падения под ноги.
+	local gravityCompensation = Instance.new("BodyForce")
+	gravityCompensation.Force = Vector3.new(0, rocket:GetMass() * workspace.Gravity, 0)
+	gravityCompensation.Parent = rocket
 
 	task.spawn(function()
 		if not character or not character.Parent then
@@ -376,6 +382,8 @@ local function launchRocket(player, origin, direction, quality)
 			if not rocket.Parent then
 				return
 			end
+			-- Дополнительно фиксируем скорость, чтобы физика не отклоняла полёт.
+			rocket.AssemblyLinearVelocity = direction * 45
 			if step % 3 == 0 then
 				spawnSmoke(rocket.Position)
 			end
