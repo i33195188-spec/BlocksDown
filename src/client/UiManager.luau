@@ -2,9 +2,11 @@
 -- и большое окно настроек с описанием каждого пункта.
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local SocialService = game:GetService("SocialService")
 local UserInputService = game:GetService("UserInputService")
 
+local Atmosphere = require(script.Parent.Atmosphere)
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
 
@@ -21,6 +23,9 @@ function UiManager.create(dependencies)
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = player:WaitForChild("PlayerGui")
 
+	-- Фоновый слой создаётся первым, поэтому он находится под всеми окнами.
+	Atmosphere.create(screenGui)
+
 	local isInGame = false
 
 	local function openWindow(window)
@@ -35,15 +40,26 @@ function UiManager.create(dependencies)
 	local mainMenu = Instance.new("Frame")
 	mainMenu.Name = "MainMenu"
 	mainMenu.BackgroundTransparency = 1
-	mainMenu.Size = UDim2.fromOffset(400, 460)
-	mainMenu.Position = UDim2.new(0, 48, 0.5, -230)
+	mainMenu.Size = UDim2.fromOffset(420, 500)
+	mainMenu.Position = UDim2.new(0, 48, 0.5, -250)
 	mainMenu.Visible = false
 	mainMenu.Parent = screenGui
 
+	-- Внутренний контейнер двигается параллаксом, не споря с анимацией появления mainMenu.
+	local menuContent = Instance.new("Frame")
+	menuContent.BackgroundTransparency = 1
+	menuContent.Size = UDim2.fromScale(1, 1)
+	menuContent.Parent = mainMenu
+
+	local badge = Theme.createBadge("// VOXEL DESTRUCTION SANDBOX // v0.1")
+	badge.Position = UDim2.fromOffset(0, 0)
+	badge.Parent = menuContent
+
 	local titleRow = Instance.new("Frame")
 	titleRow.BackgroundTransparency = 1
-	titleRow.Size = UDim2.fromOffset(360, 64)
-	titleRow.Parent = mainMenu
+	titleRow.Position = UDim2.fromOffset(0, 38)
+	titleRow.Size = UDim2.fromOffset(380, 72)
+	titleRow.Parent = menuContent
 
 	local titleLayout = Instance.new("UIListLayout")
 	titleLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -51,29 +67,56 @@ function UiManager.create(dependencies)
 	titleLayout.Padding = UDim.new(0, 12)
 	titleLayout.Parent = titleRow
 
-	-- Заголовок: "BLOCKS" белым, "DOWN" акцентным жёлтым.
-	local blocksTitle = Theme.createLabel("BLOCKS", 46, Theme.Colors.Text, Theme.Fonts.Bold)
+	-- Заголовок: массивный "BLOCKS" белым, "DOWN" акцентным жёлтым.
+	local blocksTitle = Theme.createLabel("BLOCKS", 50, Theme.Colors.Text, Theme.Fonts.Black)
+	Theme.addTitleShadow(blocksTitle)
 	blocksTitle.Parent = titleRow
-	local downTitle = Theme.createLabel("DOWN", 46, Theme.Colors.Accent, Theme.Fonts.Bold)
+	local downTitle = Theme.createLabel("DOWN", 50, Theme.Colors.Accent, Theme.Fonts.Black)
+	Theme.addTitleShadow(downTitle)
 	downTitle.Parent = titleRow
+
+	local titleDivider = Theme.createGradientDivider(380)
+	titleDivider.Position = UDim2.fromOffset(0, 116)
+	titleDivider.Parent = menuContent
 
 	local menuButtons = Instance.new("Frame")
 	menuButtons.BackgroundTransparency = 1
-	menuButtons.Position = UDim2.fromOffset(0, 92)
-	menuButtons.Size = UDim2.fromOffset(280, 220)
-	menuButtons.Parent = mainMenu
+	menuButtons.Position = UDim2.fromOffset(0, 140)
+	menuButtons.Size = UDim2.fromOffset(320, 260)
+	menuButtons.Parent = menuContent
 
 	local menuLayout = Instance.new("UIListLayout")
 	menuLayout.FillDirection = Enum.FillDirection.Vertical
 	menuLayout.Padding = UDim.new(0, 12)
 	menuLayout.Parent = menuButtons
 
-	local sandboxButton = Theme.createButton("ПЕСОЧНИЦА", UDim2.fromOffset(280, 54), 18)
+	local sandboxButton = Theme.createMenuButton("ПЕСОЧНИЦА", "Свободная постройка и разрушение", UDim2.fromOffset(320, 76))
 	sandboxButton.Parent = menuButtons
-	local multiplayerButton = Theme.createButton("МУЛЬТИПЛЕЕР", UDim2.fromOffset(280, 54), 18)
+	local multiplayerButton = Theme.createMenuButton("МУЛЬТИПЛЕЕР", "Игроки сервера и приглашения", UDim2.fromOffset(320, 76))
 	multiplayerButton.Parent = menuButtons
-	local settingsButton = Theme.createButton("НАСТРОЙКИ", UDim2.fromOffset(280, 54), 18)
+	local settingsButton = Theme.createMenuButton("НАСТРОЙКИ", "Управление, графика и камера", UDim2.fromOffset(320, 76))
 	settingsButton.Parent = menuButtons
+
+	local footerLabel = Theme.createLabel("ВЫБЕРИТЕ РЕЖИМ // ESC ДЛЯ ВОЗВРАТА", 11, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+	footerLabel.Position = UDim2.fromOffset(0, 424)
+	footerLabel.Parent = menuContent
+
+	-- Лёгкий параллакс левого меню: курсор смещает контейнер в противоположную сторону.
+	local parallaxX = 0
+	local parallaxY = 0
+	RunService.RenderStepped:Connect(function(deltaTime)
+		if not mainMenu.Visible then
+			return
+		end
+		local mousePosition = UserInputService:GetMouseLocation()
+		local viewportSize = workspace.CurrentCamera.ViewportSize
+		local targetX = math.clamp((viewportSize.X * 0.5 - mousePosition.X) * 0.025, -10, 10)
+		local targetY = math.clamp((viewportSize.Y * 0.5 - mousePosition.Y) * 0.015, -6, 6)
+		local interpolation = 1 - math.exp(-deltaTime * 8)
+		parallaxX = parallaxX + (targetX - parallaxX) * interpolation
+		parallaxY = parallaxY + (targetY - parallaxY) * interpolation
+		menuContent.Position = UDim2.fromOffset(parallaxX, parallaxY)
+	end)
 
 	-- ===== Окно мультиплеера =====
 	local multiplayerWindow = nil
@@ -109,7 +152,7 @@ function UiManager.create(dependencies)
 	playerListLayout.Parent = playerList
 	bindCanvasSize(playerList, playerListLayout)
 
-	-- Строка игрока: круглая аватарка и ник.
+	-- Строка игрока: круглая аватарка, ник и тонкая рамка карточки.
 	local function createPlayerRow(targetPlayer)
 		local row = Instance.new("Frame")
 		row.BackgroundColor3 = Theme.Colors.GraphiteLight
@@ -117,6 +160,7 @@ function UiManager.create(dependencies)
 		row.BorderSizePixel = 0
 		row.Size = UDim2.fromOffset(376, 56)
 		Theme.addCorner(row, Theme.CornerRadius)
+		Theme.addStroke(row, Theme.Colors.GraphiteLight, 0.55, 1)
 
 		local avatar = Instance.new("ImageLabel")
 		avatar.BackgroundTransparency = 1
@@ -184,21 +228,30 @@ function UiManager.create(dependencies)
 	settingsLayout.Parent = settingsList
 	bindCanvasSize(settingsList, settingsLayout)
 
-	-- Строка настройки: название, понятное описание и элемент управления справа.
+	-- Строка настройки: название, описание, управляющий элемент и разделитель.
 	local function createSettingRow(title, description, control)
 		local row = Instance.new("Frame")
 		row.BackgroundTransparency = 1
-		row.Size = UDim2.fromOffset(700, 100)
+		row.Size = UDim2.fromOffset(700, 112)
 
 		local titleLabel = Theme.createLabel(title, 20, Theme.Colors.Text, Theme.Fonts.Bold)
 		titleLabel.Parent = row
 
-		local descriptionLabel = Theme.createWrappedLabel(description, 14, Theme.Colors.TextMuted, 400, 64)
+		local descriptionLabel = Theme.createWrappedLabel(description, 14, Theme.Colors.TextMuted, 340, 72)
 		descriptionLabel.Position = UDim2.fromOffset(0, 32)
 		descriptionLabel.Parent = row
 
-		control.Position = UDim2.fromOffset(430, 32)
+		control.Position = UDim2.fromOffset(370, 38)
 		control.Parent = row
+
+		local separator = Instance.new("Frame")
+		separator.BackgroundColor3 = Theme.Colors.GraphiteLight
+		separator.BackgroundTransparency = 0.35
+		separator.BorderSizePixel = 0
+		separator.Position = UDim2.fromOffset(0, 111)
+		separator.Size = UDim2.fromOffset(700, 1)
+		separator.Active = false
+		separator.Parent = row
 		return row
 	end
 
@@ -206,6 +259,8 @@ function UiManager.create(dependencies)
 	local sensitivitySlider = Components.createSlider(0.1, 2, settings.MouseSensitivity, function(value)
 		settings.MouseSensitivity = value
 		UserInputService.MouseDeltaSensitivity = value
+	end, function(value)
+		return string.format("Чувствительность: %.1f", value)
 	end)
 	createSettingRow(
 		"Чувствительность мыши",
@@ -218,6 +273,8 @@ function UiManager.create(dependencies)
 		local fov = math.round(value)
 		settings.Fov = fov
 		camera.applyFov()
+	end, function(value)
+		return "FOV: " .. tostring(math.round(value))
 	end)
 	createSettingRow(
 		"Угол обзора (FOV)",
@@ -240,6 +297,8 @@ function UiManager.create(dependencies)
 	local sfxSlider = Components.createSlider(0, 1, settings.SfxVolume, function(value)
 		-- Значение читают звуковые эффекты игры через общий модуль Settings.
 		settings.SfxVolume = value
+	end, function(value)
+		return string.format("SFX: %.0f%%", value * 100)
 	end)
 	createSettingRow(
 		"Громкость звуков SFX",
@@ -267,9 +326,45 @@ function UiManager.create(dependencies)
 		bobToggle
 	).Parent = settingsList
 
+	-- ===== Статус-бар в правом нижнем углу =====
+	local statusBar = Instance.new("Frame")
+	statusBar.Name = "StatusBar"
+	statusBar.BackgroundColor3 = Theme.Colors.Graphite
+	statusBar.BackgroundTransparency = 0.2
+	statusBar.BorderSizePixel = 0
+	statusBar.Position = UDim2.new(1, -424, 1, -112)
+	statusBar.Size = UDim2.fromOffset(400, 88)
+	Theme.addCorner(statusBar, 10)
+	Theme.addStroke(statusBar, Theme.Colors.GraphiteLight, 0.6, 1)
+	statusBar.Parent = screenGui
+
+	local function createStatusLabel(text, textSize, color, font, x, y, width, height)
+		local label = Theme.createLabel(text, textSize, color, font)
+		label.AutomaticSize = Enum.AutomaticSize.None
+		label.Position = UDim2.fromOffset(x, y)
+		label.Size = UDim2.fromOffset(width, height)
+		label.Parent = statusBar
+		return label
+	end
+
+	createStatusLabel("BLOCKS DOWN // STATUS", 10, Theme.Colors.Accent, Theme.Fonts.Medium, 16, 10, 360, 14)
+	local playerStatusLabel = createStatusLabel("", 14, Theme.Colors.Text, Theme.Fonts.Bold, 16, 30, 180, 20)
+	local modeStatusLabel = createStatusLabel("", 14, Theme.Colors.Text, Theme.Fonts.Bold, 210, 30, 174, 20)
+	local hintStatusLabel = createStatusLabel("", 11, Theme.Colors.TextMuted, Theme.Fonts.Medium, 16, 58, 368, 18)
+
+	local function updateStatusBar()
+		playerStatusLabel.Text = string.format("Игроков: %d", #Players:GetPlayers())
+		modeStatusLabel.Text = isInGame and "Режим: ПЕСОЧНИЦА" or "Режим: МЕНЮ"
+		hintStatusLabel.Text = isInGame
+			and "WASD — движение // Мышь — обзор // Esc — меню"
+			or "Выберите режим // Esc — закрыть окно"
+	end
+	updateStatusBar()
+
 	-- ===== Поведение кнопок =====
 	sandboxButton.Activated:Connect(function()
 		isInGame = true
+		updateStatusBar()
 		closeWindow(mainMenu)
 		closeWindow(multiplayerWindow)
 		closeWindow(settingsWindow)
@@ -292,13 +387,15 @@ function UiManager.create(dependencies)
 	end)
 
 	Players.PlayerAdded:Connect(function()
+		updateStatusBar()
 		if multiplayerWindow.Visible then
 			refreshPlayerList()
 		end
 	end)
 	Players.PlayerRemoving:Connect(function()
-		-- Список обновляем после ухода игрока, а не в момент события.
+		-- Список и счётчик обновляем после ухода игрока, а не в момент события.
 		task.defer(function()
+			updateStatusBar()
 			if multiplayerWindow.Visible then
 				refreshPlayerList()
 			end
@@ -316,6 +413,7 @@ function UiManager.create(dependencies)
 			closeWindow(settingsWindow)
 		elseif isInGame then
 			isInGame = false
+			updateStatusBar()
 			camera.enterOrbit()
 			openWindow(mainMenu)
 		end

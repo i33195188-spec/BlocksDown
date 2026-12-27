@@ -1,6 +1,7 @@
 -- Визуальная тема интерфейса "BLOCKS DOWN".
--- Палитра, шрифты и фабрики элементов с плавными анимациями через TweenService.
+-- Палитра, шрифты, звуковые эффекты и фабрики элементов с анимациями через TweenService.
 
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Theme = {}
@@ -14,8 +15,9 @@ Theme.Colors = {
 	TextMuted = Color3.fromRGB(158, 166, 173),
 }
 
--- Шрифты надписей.
+-- Шрифты надписей, включая массивный чёрный начерк для заголовков.
 Theme.Fonts = {
+	Black = Enum.Font.GothamBlack,
 	Bold = Enum.Font.GothamBold,
 	Medium = Enum.Font.GothamMedium,
 }
@@ -23,11 +25,18 @@ Theme.Fonts = {
 Theme.CornerRadius = 8
 Theme.WindowTransparency = 0.15
 
+-- ID звуков интерфейса вынесены в тему, чтобы легко заменить их своими ассетами.
+Theme.SoundIds = {
+	Hover = "rbxassetid://1330467989",
+	Click = "rbxassetid://1330467990",
+}
+
 local appearTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 local buttonTweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 -- Целевая видимость окон (слабые ключи, чтобы не удерживать удалённые элементы).
 local targetVisibility = setmetatable({}, { __mode = "k" })
+local uiSounds = {}
 
 
 -- Скругление углов любого GUI-элемента.
@@ -35,6 +44,46 @@ function Theme.addCorner(instance, radius)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radius)
 	corner.Parent = instance
+end
+
+
+-- Тонкая рамка вокруг плашки или окна.
+function Theme.addStroke(instance, color, transparency, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Transparency = transparency
+	stroke.Thickness = thickness or 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = instance
+	return stroke
+end
+
+
+-- Переиспользуемые звуки наведения и нажатия через SoundService.
+function Theme.playUiSound(name, volume)
+	local soundId = Theme.SoundIds[name]
+	if not soundId then
+		return
+	end
+	local sound = uiSounds[name]
+	if not sound then
+		sound = Instance.new("Sound")
+		sound.Name = "Ui" .. name
+		sound.SoundId = soundId
+		sound.Looped = false
+		local success = pcall(function()
+			sound.Parent = SoundService
+		end)
+		if not success then
+			sound:Destroy()
+			return
+		end
+		uiSounds[name] = sound
+	end
+	sound.Volume = volume or (name == "Hover" and 0.12 or 0.22)
+	sound:Stop()
+	sound.TimePosition = 0
+	sound:Play()
 end
 
 
@@ -59,6 +108,13 @@ function Theme.createLabel(text, textSize, color, font)
 end
 
 
+-- Мягкая тёмная обводка даёт заголовку объёмную тень без дублирования надписей.
+function Theme.addTitleShadow(label)
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextStrokeTransparency = 0.55
+end
+
+
 -- Надпись с переносом строки в фиксированной области (описания настроек).
 function Theme.createWrappedLabel(text, textSize, color, width, height)
 	local label = Theme.createLabel(text, textSize, color, Theme.Fonts.Medium)
@@ -68,6 +124,48 @@ function Theme.createWrappedLabel(text, textSize, color, width, height)
 	label.TextYAlignment = Enum.TextYAlignment.Top
 	label.Size = UDim2.fromOffset(width, height)
 	return label
+end
+
+
+-- Маленькая техническая плашка над главным заголовком.
+function Theme.createBadge(text)
+	local badge = Instance.new("Frame")
+	badge.BackgroundColor3 = Theme.Colors.Graphite
+	badge.BackgroundTransparency = 0.25
+	badge.BorderSizePixel = 0
+	badge.Size = UDim2.fromOffset(380, 26)
+	Theme.addCorner(badge, 4)
+	Theme.addStroke(badge, Theme.Colors.Accent, 0.55, 1)
+
+	local label = Theme.createLabel(text, 11, Theme.Colors.Accent, Theme.Fonts.Medium)
+	label.AutomaticSize = Enum.AutomaticSize.None
+	label.Size = UDim2.fromScale(1, 1)
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.Parent = badge
+	return badge
+end
+
+
+-- Тонкая разделительная линия с оранжево-жёлтым градиентом.
+function Theme.createGradientDivider(width)
+	local divider = Instance.new("Frame")
+	divider.BackgroundColor3 = Theme.Colors.Accent
+	divider.BackgroundTransparency = 0
+	divider.BorderSizePixel = 0
+	divider.Size = UDim2.fromOffset(width, 2)
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Theme.Colors.Accent),
+		ColorSequenceKeypoint.new(0.65, Theme.Colors.GraphiteLight),
+		ColorSequenceKeypoint.new(1, Theme.Colors.Graphite),
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.1),
+		NumberSequenceKeypoint.new(1, 0.85),
+	})
+	gradient.Parent = divider
+	return divider
 end
 
 
@@ -85,6 +183,7 @@ function Theme.createButton(text, size, textSize, onClick)
 	button.TextSize = textSize
 	button.Size = size
 	Theme.addCorner(button, Theme.CornerRadius)
+	Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 
 	local sizeConstraint = Instance.new("UITextSizeConstraint")
 	sizeConstraint.MaxTextSize = textSize
@@ -110,6 +209,7 @@ function Theme.createButton(text, size, textSize, onClick)
 		isHovered = true
 		tweenSize(growSize())
 		TweenService:Create(button, buttonTweenInfo, { BackgroundTransparency = 0 }):Play()
+		Theme.playUiSound("Hover")
 	end)
 	button.MouseLeave:Connect(function()
 		isHovered = false
@@ -118,6 +218,7 @@ function Theme.createButton(text, size, textSize, onClick)
 	end)
 	button.MouseButton1Down:Connect(function()
 		tweenSize(UDim2.fromOffset(baseSize.X.Offset - 2, baseSize.Y.Offset - 2))
+		Theme.playUiSound("Click")
 	end)
 	button.MouseButton1Up:Connect(function()
 		tweenSize(isHovered and growSize() or baseSize)
@@ -129,7 +230,150 @@ function Theme.createButton(text, size, textSize, onClick)
 end
 
 
--- Оконная плашка с заголовком и кнопкой закрытия.
+-- Сложная кнопка главного меню: подложка, индикатор, заголовок,
+-- описание, тактическая стрелка и звуки взаимодействия.
+function Theme.createMenuButton(title, description, size, onClick)
+	local button = Instance.new("TextButton")
+	button.BackgroundColor3 = Theme.Colors.Graphite
+	button.BackgroundTransparency = 0.12
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = false
+	button.Text = ""
+	button.Size = size
+	Theme.addCorner(button, 10)
+	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
+
+	local indicator = Instance.new("Frame")
+	indicator.BackgroundColor3 = Theme.Colors.GraphiteLight
+	indicator.BackgroundTransparency = 0.35
+	indicator.BorderSizePixel = 0
+	indicator.Position = UDim2.fromOffset(0, 8)
+	indicator.Size = UDim2.new(0, 4, 1, -16)
+	Theme.addCorner(indicator, 2)
+	indicator.Parent = button
+
+	local titleLabel = Theme.createLabel(title, 18, Theme.Colors.Text, Theme.Fonts.Black)
+	titleLabel.Position = UDim2.fromOffset(20, 10)
+	titleLabel.Parent = button
+
+	local descriptionLabel = Theme.createWrappedLabel(description, 12, Theme.Colors.TextMuted, 230, 20)
+	descriptionLabel.Position = UDim2.fromOffset(20, 40)
+	descriptionLabel.TextWrapped = false
+	descriptionLabel.TextYAlignment = Enum.TextYAlignment.Center
+	descriptionLabel.Parent = button
+
+	local arrowX = size.X.Offset - 42
+	local arrowY = (size.Y.Offset - 24) / 2
+	local arrow = Theme.createLabel(">", 20, Theme.Colors.TextMuted, Theme.Fonts.Bold)
+	arrow.AutomaticSize = Enum.AutomaticSize.None
+	arrow.Size = UDim2.fromOffset(24, 24)
+	arrow.Position = UDim2.fromOffset(arrowX, arrowY)
+	arrow.TextXAlignment = Enum.TextXAlignment.Center
+	arrow.Parent = button
+
+	local baseSize = size
+	local isHovered = false
+	local isPressed = false
+	local sizeTween = nil
+	local indicatorTween = nil
+	local arrowTween = nil
+
+	local function replaceTween(currentTween, instance, properties)
+		if currentTween then
+			currentTween:Cancel()
+		end
+		local tween = TweenService:Create(instance, buttonTweenInfo, properties)
+		tween:Play()
+		return tween
+	end
+
+	local function updateButton()
+		local targetSize = baseSize
+		if isPressed then
+			targetSize = UDim2.fromOffset(baseSize.X.Offset - 2, baseSize.Y.Offset - 2)
+		elseif isHovered then
+			targetSize = UDim2.fromOffset(baseSize.X.Offset + 4, baseSize.Y.Offset + 2)
+		end
+		sizeTween = replaceTween(sizeTween, button, {
+			Size = targetSize,
+			BackgroundTransparency = isHovered and 0 or 0.12,
+		})
+	end
+
+	local function updateIndicator()
+		indicatorTween = replaceTween(indicatorTween, indicator, {
+			Size = isHovered and UDim2.new(0, 7, 1, -16) or UDim2.new(0, 4, 1, -16),
+			BackgroundColor3 = isHovered and Theme.Colors.Accent or Theme.Colors.GraphiteLight,
+			BackgroundTransparency = isHovered and 0 or 0.35,
+		})
+		stroke.Color = isHovered and Theme.Colors.Accent or Theme.Colors.GraphiteLight
+		stroke.Transparency = isHovered and 0.25 or 0.7
+	end
+
+	local function updateArrow()
+		arrowTween = replaceTween(arrowTween, arrow, {
+			Position = UDim2.fromOffset(isHovered and arrowX + 7 or arrowX, arrowY),
+			TextColor3 = isHovered and Theme.Colors.Accent or Theme.Colors.TextMuted,
+		})
+	end
+
+	button.MouseEnter:Connect(function()
+		isHovered = true
+		updateButton()
+		updateIndicator()
+		updateArrow()
+		Theme.playUiSound("Hover")
+	end)
+	button.MouseLeave:Connect(function()
+		isHovered = false
+		isPressed = false
+		updateButton()
+		updateIndicator()
+		updateArrow()
+	end)
+	button.MouseButton1Down:Connect(function()
+		isPressed = true
+		updateButton()
+		Theme.playUiSound("Click")
+	end)
+	button.MouseButton1Up:Connect(function()
+		isPressed = false
+		updateButton()
+	end)
+	if onClick then
+		button.Activated:Connect(onClick)
+	end
+	return button
+end
+
+
+-- Декоративные уголки-скобки по краям оконной рамки.
+local function addCornerBrackets(window, size)
+	local bracketColor = Theme.Colors.Accent
+	local function bracket(position, bracketSize)
+		local part = Instance.new("Frame")
+		part.BackgroundColor3 = bracketColor
+		part.BackgroundTransparency = 0.35
+		part.BorderSizePixel = 0
+		part.Position = position
+		part.Size = bracketSize
+		part.Active = false
+		part.Parent = window
+	end
+	local right = size.X.Offset
+	local bottom = size.Y.Offset
+	bracket(UDim2.fromOffset(8, 8), UDim2.fromOffset(18, 2))
+	bracket(UDim2.fromOffset(8, 8), UDim2.fromOffset(2, 18))
+	bracket(UDim2.fromOffset(right - 26, 8), UDim2.fromOffset(18, 2))
+	bracket(UDim2.fromOffset(right - 10, 8), UDim2.fromOffset(2, 18))
+	bracket(UDim2.fromOffset(8, bottom - 10), UDim2.fromOffset(18, 2))
+	bracket(UDim2.fromOffset(8, bottom - 26), UDim2.fromOffset(2, 18))
+	bracket(UDim2.fromOffset(right - 26, bottom - 10), UDim2.fromOffset(18, 2))
+	bracket(UDim2.fromOffset(right - 10, bottom - 26), UDim2.fromOffset(2, 18))
+end
+
+
+-- Оконная плашка с шапкой, градиентной линией и декоративными уголками.
 function Theme.createWindow(title, size, position, onClose)
 	local window = Instance.new("Frame")
 	window.BackgroundColor3 = Theme.Colors.Graphite
@@ -138,10 +382,20 @@ function Theme.createWindow(title, size, position, onClose)
 	window.Size = size
 	window.Position = position
 	Theme.addCorner(window, 12)
+	Theme.addStroke(window, Theme.Colors.GraphiteLight, 0.65, 1)
+	addCornerBrackets(window, size)
 
 	local titleLabel = Theme.createLabel(title, 24, Theme.Colors.Text, Theme.Fonts.Bold)
-	titleLabel.Position = UDim2.fromOffset(24, 20)
+	titleLabel.Position = UDim2.fromOffset(24, 16)
 	titleLabel.Parent = window
+
+	local subtitleLabel = Theme.createLabel("BLOCKS DOWN // SYSTEM", 10, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+	subtitleLabel.Position = UDim2.fromOffset(24, 46)
+	subtitleLabel.Parent = window
+
+	local divider = Theme.createGradientDivider(size.X.Offset - 48)
+	divider.Position = UDim2.fromOffset(24, 64)
+	divider.Parent = window
 
 	local closeButton = Instance.new("TextButton")
 	closeButton.BackgroundTransparency = 1
@@ -155,11 +409,13 @@ function Theme.createWindow(title, size, position, onClose)
 	closeButton.Parent = window
 	closeButton.MouseEnter:Connect(function()
 		closeButton.TextColor3 = Theme.Colors.Accent
+		Theme.playUiSound("Hover")
 	end)
 	closeButton.MouseLeave:Connect(function()
 		closeButton.TextColor3 = Theme.Colors.TextMuted
 	end)
 	closeButton.Activated:Connect(function()
+		Theme.playUiSound("Click")
 		if onClose then
 			onClose()
 		end
@@ -185,6 +441,8 @@ local function collectFadeInstances(gui)
 			if descendant.BackgroundTransparency < 1 then
 				table.insert(result, { instance = descendant, property = "BackgroundTransparency" })
 			end
+		elseif descendant:IsA("UIStroke") then
+			table.insert(result, { instance = descendant, property = "Transparency" })
 		end
 	end
 	return result
