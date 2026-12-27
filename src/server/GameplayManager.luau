@@ -176,14 +176,16 @@ local function updateMovement(player, deltaTime)
 
 	if canJetpack then
 		if not state.JetpackForce then
-			local force = Instance.new("VectorForce")
-			force.Name = "BlocksDownJetpack"
-			force.ApplyAtCenterOfMass = true
-			force.Parent = root
-			state.JetpackForce = force
+			local velocity = Instance.new("LinearVelocity")
+			velocity.Name = "BlocksDownJetpack"
+			velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+			velocity.MaxForce = math.huge
+			velocity.RelativeTo = Enum.ActuationRelativeTo.World
+			velocity.Parent = root
+			state.JetpackForce = velocity
 		end
-		local mass = math.max(1, root:GetMass())
-		state.JetpackForce.Force = Vector3.new(0, mass * workspace.Gravity * 2.2, 0)
+		local moveDirection = humanoid.MoveDirection
+		state.JetpackForce.VectorVelocity = Vector3.new(moveDirection.X * 22, 35, moveDirection.Z * 22)
 		state.Jetpack = true
 		state.Fuel = math.max(0, state.Fuel - FUEL_CONSUMPTION * deltaTime)
 		state.JetpackTimeAccum += deltaTime

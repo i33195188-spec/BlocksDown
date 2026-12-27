@@ -5,6 +5,7 @@ local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
 
 local VoxelDestruction = {}
 
@@ -16,8 +17,8 @@ local PLAYER_GROUP = "Players"
 local VOXEL_SIZE = 1.0
 local MIN_REMAINING_SIZE = 0.2
 local MAX_GRID_CELLS = 180
-local MAX_ACTIVE_CHUNKS = 220
-local MAX_GLASS_SHARDS = 160
+local MAX_ACTIVE_CHUNKS = 450
+local MAX_GLASS_SHARDS = 400
 
 local MATERIAL_PHYSICS: { [Enum.Material]: PhysicalProperties } = {
 	[Enum.Material.Wood] = PhysicalProperties.new(0.65, 0.60, 0.15, 1.0, 0.5),
@@ -35,12 +36,87 @@ local activeScrapsQueue: { BasePart } = {}
 local activeGlassQueue: { BasePart } = {}
 local activeFallSplits = 0
 
+
+local function fadeDebris(part: BasePart)
+	if not part.Parent or part:GetAttribute("DebrisFading") then
+		return
+	end
+	part:SetAttribute("DebrisFading", true)
+	local tween = TweenService:Create(part, TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Size = Vector3.zero,
+		Transparency = 1,
+	})
+	tween:Play()
+	task.delay(1.6, function()
+		if part.Parent then
+			part:Destroy()
+		end
+	end)
+end
+
+
+local function scheduleDebrisLifecycle(part: BasePart)
+	if part:GetAttribute("DebrisLifecycleStarted") then
+		return
+	end
+	part:SetAttribute("DebrisLifecycleStarted", true)
+	local landed = false
+	local touchConnection = nil
+
+	local function onLanded()
+		if landed or not part.Parent then
+			return
+		end
+		landed = true
+		if touchConnection then
+			touchConnection:Disconnect()
+			touchConnection = nil
+		end
+		task.delay(8 + math.random() * 2, function()
+			fadeDebris(part)
+		end)
+	end
+
+	touchConnection = part.Touched:Connect(function(other)
+		if other and other:IsA("BasePart") and other.Anchored and other ~= part and other.Position.Y < part.Position.Y - 0.1 then
+			onLanded()
+		end
+	end)
+
+	-- Если частица уже лежит на земле, Touched мог сработать до подключения.
+	task.delay(0.5, function()
+		if landed or not part.Parent then
+			return
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { part }
+		local origin = part.Position - Vector3.new(0, part.Size.Y * 0.5 + 0.05, 0)
+		local hit = workspace:Raycast(origin, Vector3.new(0, -0.4, 0), params)
+		if hit then
+			onLanded()
+		end
+	end)
+
+	-- Страховка для частиц, улетевших за карту: удаление всё равно плавное.
+	task.delay(14 + math.random() * 4, function()
+		if touchConnection then
+			touchConnection:Disconnect()
+			touchConnection = nil
+		end
+		if not landed then
+			fadeDebris(part)
+		end
+	end)
+end
+
+
 local function registerAndTrim(queue: { BasePart }, item: BasePart, limit: number)
 	table.insert(queue, item)
 	while #queue > limit do
 		local oldest = table.remove(queue, 1)
 		if oldest and oldest.Parent then
-			oldest:Destroy()
+			scheduleDebrisLifecycle(oldest)
 		end
 	end
 end
@@ -329,7 +405,7 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		tri:ApplyImpulse(launch * lowSpeed * tri.Mass)
 		tri:ApplyAngularImpulse(Vector3.new(math.random(-12, 12), math.random(-12, 12), math.random(-12, 12)) * tri.Mass)
 
-		Debris:AddItem(tri, 12 + math.random() * 4)
+		scheduleDebrisLifecycle(tri)
 	end
 end
 
@@ -391,7 +467,7 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 		p:ApplyImpulse(launchVec * powerScale * p.Mass)
 		p:ApplyAngularImpulse(Vector3.new(math.random(-15, 15), math.random(-15, 15), math.random(-15, 15)) * p.Mass)
 
-		Debris:AddItem(p, 12 + math.random() * 4)
+		scheduleDebrisLifecycle(p)
 	end
 end
 
@@ -598,19 +674,22 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 					local dist = Vector3.new(diff.X, diff.Y * 0.92, diff.Z).Magnitude
 
 					local rLimit = effectiveRadius
+					local skipBoundary = false
 					if isGlass then
 						local angle = math.atan2(cy - localHit.Y, (size.Z <= size.X) and (cx - localHit.X) or (cz - localHit.Z))
 						local rayWave = math.sin(angle * 7 + seed) * 0.22 + math.cos(angle * 11 - seed) * 0.16
 						local jagged = math.noise(math.cos(angle) * 3.1 + seed, math.sin(angle) * 3.1) * 0.35 + rayWave
 						rLimit = effectiveRadius * (1 + jagged)
 					else
-						-- Шум растёт к краю, оставляя центр пролома предсказуемым.
+						-- Пер-voxel разброс и пропуск граничных блоков дают зубчатый край.
 						local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
 						local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
-						rLimit = effectiveRadius + edgeNoise * edgeFactor
+						local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
+						rLimit = jaggedRadius + edgeNoise * edgeFactor
+						skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
 					end
 
-					local broken = dist <= rLimit
+					local broken = not skipBoundary and dist <= rLimit
 					solid[ix][iy][iz] = not broken
 					visited[ix][iy][iz] = broken
 				end

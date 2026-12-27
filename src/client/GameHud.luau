@@ -22,7 +22,7 @@ function GameHud.create(player)
 
 	local achievementsWindow = AchievementsWindow.create(screenGui, function()
 		if handlers.onCursor then
-			handlers.onCursor(false)
+			handlers.onCursor(not inGame)
 		end
 	end)
 
@@ -47,41 +47,46 @@ function GameHud.create(player)
 	hints.BackgroundColor3 = Theme.Colors.Graphite
 	hints.BackgroundTransparency = 0.22
 	hints.BorderSizePixel = 0
-	hints.Position = UDim2.new(1, -354, 1, -282)
-	hints.Size = UDim2.fromOffset(330, 254)
-	Theme.addCorner(hints, 10)
-	Theme.addStroke(hints, Theme.Colors.GraphiteLight, 0.55, 1)
+	hints.Position = UDim2.new(1, -234, 1, -188)
+	hints.Size = UDim2.fromOffset(210, 164)
+	Theme.addCorner(hints, 8)
+	Theme.addStroke(hints, Theme.Colors.Accent, 0.65, 1)
+	Theme.addPanelGradient(hints, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
 	hints.Parent = screenGui
 
-	local hintsTitle = Theme.createLabel("УПРАВЛЕНИЕ // БЫСТРЫЙ ДОСТУП", 11, Theme.Colors.Accent, Theme.Fonts.Bold)
+	local hintsTitle = Theme.createLabel("УПРАВЛЕНИЕ", 9, Theme.Colors.Accent, Theme.Fonts.Bold)
 	hintsTitle.AutomaticSize = Enum.AutomaticSize.None
-	hintsTitle.Position = UDim2.fromOffset(14, 10)
-	hintsTitle.Size = UDim2.fromOffset(300, 20)
+	hintsTitle.Position = UDim2.fromOffset(10, 6)
+	hintsTitle.Size = UDim2.fromOffset(190, 14)
 	hintsTitle.Parent = hints
 
 	local hintRows = {
 		{ "1–4", "Оружие" },
-		{ "ЛКМ / ПКМ (F)", "Действие / взрыв C4" },
+		{ "ЛКМ/ПКМ(F)", "Действие/C4" },
 		{ "SHIFT", "Бег" },
 		{ "CTRL", "Присесть" },
-		{ "SPACE (удерж.)", "Джетпак" },
-		{ "C", "Замедление времени (0.25x)" },
-		{ "V", "Остановка времени" },
-		{ "TAB", "Курсор мыши" },
+		{ "SPACE(удерж.)", "Джетпак" },
+		{ "C", "Время 0.25x" },
+		{ "V", "Стоп времени" },
+		{ "TAB", "Курсор" },
 	}
 	for index, row in ipairs(hintRows) do
-		local keyLabel = Theme.createLabel(row[1], 11, Theme.Colors.Accent, Theme.Fonts.Bold)
+		local keyLabel = Theme.createLabel(row[1], 8, Theme.Colors.Accent, Theme.Fonts.Bold)
 		keyLabel.AutomaticSize = Enum.AutomaticSize.None
-		keyLabel.Position = UDim2.fromOffset(14, 38 + (index - 1) * 26)
-		keyLabel.Size = UDim2.fromOffset(132, 22)
+		keyLabel.Position = UDim2.fromOffset(10, 24 + (index - 1) * 15)
+		keyLabel.Size = UDim2.fromOffset(82, 13)
 		keyLabel.Parent = hints
-		local actionLabel = Theme.createLabel(row[2], 10, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+		local actionLabel = Theme.createLabel(row[2], 8, Theme.Colors.TextMuted, Theme.Fonts.Medium)
 		actionLabel.AutomaticSize = Enum.AutomaticSize.None
-		actionLabel.Position = UDim2.fromOffset(150, 38 + (index - 1) * 26)
-		actionLabel.Size = UDim2.fromOffset(166, 24)
-		actionLabel.TextWrapped = true
+		actionLabel.Position = UDim2.fromOffset(96, 24 + (index - 1) * 15)
+		actionLabel.Size = UDim2.fromOffset(104, 13)
 		actionLabel.Parent = hints
 	end
+	local hotkeyFooter = Theme.createLabel("M — настройки // J — достижения", 7, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+	hotkeyFooter.AutomaticSize = Enum.AutomaticSize.None
+	hotkeyFooter.Position = UDim2.fromOffset(10, 146)
+	hotkeyFooter.Size = UDim2.fromOffset(190, 12)
+	hotkeyFooter.Parent = hints
 
 	local fuelFrame = Instance.new("Frame")
 	fuelFrame.Name = "JetpackFuel"
@@ -91,7 +96,8 @@ function GameHud.create(player)
 	fuelFrame.Position = UDim2.new(0.5, -160, 1, -194)
 	fuelFrame.Size = UDim2.fromOffset(320, 54)
 	Theme.addCorner(fuelFrame, 9)
-	Theme.addStroke(fuelFrame, Theme.Colors.GraphiteLight, 0.55, 1)
+	Theme.addStroke(fuelFrame, Theme.Colors.Accent, 0.65, 1)
+	Theme.addPanelGradient(fuelFrame, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
 	fuelFrame.Parent = screenGui
 
 	local fuelLabel = Theme.createLabel("ТОПЛИВО ДЖЕТПАКА: 100%", 12, Theme.Colors.Accent, Theme.Fonts.Bold)
@@ -144,6 +150,12 @@ function GameHud.create(player)
 	function api.closeWindows()
 		achievementsWindow.close()
 	end
+	function api.toggleAchievements()
+		if handlers.onCursor then
+			handlers.onCursor(true)
+		end
+		achievementsWindow.toggle()
+	end
 
 	settingsButton.Activated:Connect(function()
 		if handlers.onCursor then
@@ -154,10 +166,7 @@ function GameHud.create(player)
 		end
 	end)
 	achievementsButton.Activated:Connect(function()
-		if handlers.onCursor then
-			handlers.onCursor(true)
-		end
-		achievementsWindow.toggle()
+		api.toggleAchievements()
 	end)
 
 	api.setInGame(false)

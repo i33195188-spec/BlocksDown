@@ -13,6 +13,9 @@ Theme.Colors = {
 	Accent = Color3.fromRGB(245, 175, 25),
 	Text = Color3.fromRGB(240, 240, 240),
 	TextMuted = Color3.fromRGB(180, 188, 195),
+	NeonBlue = Color3.fromRGB(80, 190, 255),
+	Gold = Color3.fromRGB(255, 215, 70),
+	Danger = Color3.fromRGB(235, 85, 55),
 }
 
 -- Шрифты надписей, включая массивный чёрный начерк для заголовков.
@@ -96,6 +99,29 @@ function Theme.addStroke(instance, color, transparency, thickness)
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = instance
 	return stroke
+end
+
+
+function Theme.addPanelGradient(instance, firstColor, secondColor, rotation)
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, firstColor),
+		ColorSequenceKeypoint.new(1, secondColor),
+	})
+	gradient.Rotation = rotation or 90
+	gradient.Parent = instance
+	return gradient
+end
+
+
+function Theme.addSoftShadow(instance)
+	local shadow = Instance.new("UIStroke")
+	shadow.Color = Color3.fromRGB(0, 0, 0)
+	shadow.Transparency = 0.72
+	shadow.Thickness = 4
+	shadow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	shadow.Parent = instance
+	return shadow
 end
 
 
@@ -226,7 +252,9 @@ function Theme.createButton(text, size, textSize, onClick)
 	button.TextSize = textSize
 	button.Size = size
 	Theme.addCorner(button, Theme.CornerRadius)
-	Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
+	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
+	Theme.addSoftShadow(button)
+	Theme.addPanelGradient(button, Color3.fromRGB(40, 46, 52), Theme.Colors.Graphite, 90)
 
 	local sizeConstraint = Instance.new("UITextSizeConstraint")
 	sizeConstraint.MaxTextSize = textSize
@@ -252,12 +280,14 @@ function Theme.createButton(text, size, textSize, onClick)
 		isHovered = true
 		tweenSize(growSize())
 		TweenService:Create(button, buttonTweenInfo, { BackgroundTransparency = 0 }):Play()
+		TweenService:Create(stroke, buttonTweenInfo, { Color = Theme.Colors.Accent, Transparency = 0.2 }):Play()
 		Theme.playUiSound("Hover")
 	end)
 	button.MouseLeave:Connect(function()
 		isHovered = false
 		tweenSize(baseSize)
 		TweenService:Create(button, buttonTweenInfo, { BackgroundTransparency = Theme.WindowTransparency }):Play()
+		TweenService:Create(stroke, buttonTweenInfo, { Color = Theme.Colors.GraphiteLight, Transparency = 0.7 }):Play()
 	end)
 	button.MouseButton1Down:Connect(function()
 		tweenSize(UDim2.fromOffset(baseSize.X.Offset - 2, baseSize.Y.Offset - 2))
@@ -322,6 +352,8 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	button.Size = size
 	Theme.addCorner(button, 10)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
+	Theme.addSoftShadow(button)
+	Theme.addPanelGradient(button, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
 
 	local indicator = Instance.new("Frame")
 	indicator.BackgroundColor3 = Theme.Colors.GraphiteLight
@@ -333,6 +365,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	indicator.Parent = button
 
 	local titleLabel = Theme.createLabel(title, 18, Theme.Colors.Text, Theme.Fonts.Black)
+	Theme.addTitleShadow(titleLabel)
 	titleLabel.Position = UDim2.fromOffset(20, 10)
 	titleLabel.Parent = button
 
@@ -490,7 +523,9 @@ function Theme.createWindow(title, size, position, onClose)
 	window.Size = size
 	window.Position = position
 	Theme.addCorner(window, 12)
-	Theme.addStroke(window, Theme.Colors.GraphiteLight, 0.65, 1)
+	Theme.addSoftShadow(window)
+	Theme.addPanelGradient(window, Color3.fromRGB(35, 40, 46), Theme.Colors.Graphite, 90)
+	Theme.addStroke(window, Theme.Colors.Accent, 0.72, 1)
 	addCornerBrackets(window, size)
 
 	local titleLabel = Theme.createLabel(title, 24, Theme.Colors.Text, Theme.Fonts.Bold)

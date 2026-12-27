@@ -52,6 +52,7 @@ local explosionRemote = nil
 local TriggerExplosion = nil
 local C4_EXPLOSION_RADIUS = 8
 local chargesByPlayer = {}
+local detonatingPlayers = {}
 local plankPoints = {}
 local cooldowns = {}
 local fires = {}
@@ -630,9 +631,12 @@ end
 
 
 local function detonateC4(player, quality, radius)
-	local charges = chargesByPlayer[player] or {}
+	if detonatingPlayers[player] then
+		return
+	end
+	local pending = chargesByPlayer[player] or {}
 	local knownCharges = {}
-	for _, charge in ipairs(charges) do
+	for _, charge in ipairs(pending) do
 		if charge.Model then
 			knownCharges[charge.Model] = true
 		end
@@ -644,7 +648,7 @@ local function detonateC4(player, quality, radius)
 			if descendant:GetAttribute("C4OwnerUserId") == player.UserId then
 				local primaryPart = descendant.PrimaryPart
 				if primaryPart then
-					table.insert(charges, {
+					table.insert(pending, {
 						Model = descendant,
 						Handle = primaryPart,
 						Part = primaryPart,
@@ -656,34 +660,48 @@ local function detonateC4(player, quality, radius)
 			end
 		end
 	end
-	if #charges == 0 then
+	if #pending == 0 then
 		return
 	end
+
+	detonatingPlayers[player] = true
 	chargesByPlayer[player] = {}
 	radius = radius or C4_EXPLOSION_RADIUS
+	local total = #pending
 
-	for _, charge in ipairs(charges) do
-		local position = charge.Position
-		local primaryPart = charge.Model and charge.Model.PrimaryPart
-		if primaryPart and primaryPart.Parent then
-			position = primaryPart.Position
-		else
-			local handle = charge.Handle or charge.Part
-			if handle and handle.Parent then
-				position = handle.Position
+	for index, charge in ipairs(pending) do
+		task.delay((index - 1) * 0.22, function()
+			if Players:GetPlayerByUserId(player.UserId) ~= player then
+				detonatingPlayers[player] = nil
+				return
 			end
-		end
-		local targetPart = charge.TargetPart
-		if charge.Model and charge.Model.Parent then
-			charge.Model:Destroy()
-		elseif charge.Part and charge.Part.Parent then
-			charge.Part:Destroy()
-		end
-		if targetPart and not targetPart.Parent then
-			targetPart = nil
-		end
-		destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal, player)
-		TriggerExplosion(position, radius)
+			local position = charge.Position
+			local primaryPart = charge.Model and charge.Model.PrimaryPart
+			if primaryPart and primaryPart.Parent then
+				position = primaryPart.Position
+			else
+				local handle = charge.Handle or charge.Part
+				if handle and handle.Parent then
+					position = handle.Position
+				end
+			end
+			local targetPart = charge.TargetPart
+			if charge.Model and charge.Model.Parent then
+				charge.Model:Destroy()
+			elseif charge.Part and charge.Part.Parent then
+				charge.Part:Destroy()
+			end
+			if targetPart and not targetPart.Parent then
+				targetPart = nil
+			end
+			destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal, player)
+			TriggerExplosion(position, radius)
+			if index == total then
+				task.delay(0.22, function()
+					detonatingPlayers[player] = nil
+				end)
+			end
+		end)
 	end
 end
 
@@ -1026,9 +1044,15 @@ function DestructionEngine.setup()
 			end
 		end
 		chargesByPlayer[player] = nil
+		detonatingPlayers[player] = nil
+		for _, descendant in ipairs(workspace:GetDescendants()) do
+			if descendant:IsA("Model") and descendant.Name == "C4" and descendant:GetAttribute("C4OwnerUserId") == player.UserId then
+				descendant:Destroy()
+			end
+		end
 		plankPoints[player] = nil
 		for key in pairs(cooldowns) do
-			if string.find(key, tostring(player.UserId) .. ":") == 1 then
+			if string.find(tostring(key), tostring(player.UserId) .. ":") == 1 then
 				cooldowns[key] = nil
 			end
 		end

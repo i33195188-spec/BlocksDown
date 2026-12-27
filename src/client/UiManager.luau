@@ -11,6 +11,7 @@ local MapSelector = require(script.Parent.MapSelector)
 local WelcomeWindow = require(script.Parent.WelcomeWindow)
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
+local MenuShowcase = require(script.Parent.MenuShowcase)
 
 local UiManager = {}
 
@@ -71,6 +72,7 @@ function UiManager.create(dependencies)
 	titleRow.Position = UDim2.fromOffset(0, 38)
 	titleRow.Size = UDim2.fromOffset(380, 72)
 	titleRow.Parent = menuContent
+	local menuShowcase = MenuShowcase.create(menuContent, mainMenu)
 
 	local titleLayout = Instance.new("UIListLayout")
 	titleLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -441,6 +443,11 @@ function UiManager.create(dependencies)
 		closeWindow(settingsWindow)
 		closeWindow(multiplayerWindow)
 		openWindow(mainMenu)
+		task.delay(0.35, function()
+			if mainMenu.Visible then
+				menuShowcase.play()
+			end
+		end)
 	end
 
 	-- ===== Поведение кнопок =====
@@ -479,6 +486,26 @@ function UiManager.create(dependencies)
 
 	-- Esc закрывает открытое окно или возвращает из игры в главное меню.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		-- M (Ь) и J (О) работают на физической раскладке клавиатуры.
+		if input.KeyCode == Enum.KeyCode.M then
+			if settingsWindow.Visible then
+				closeWindow(settingsWindow)
+				if movement then
+					movement.setCursorFree(not isInGame)
+				end
+			else
+				openWindow(settingsWindow)
+				if movement then
+					movement.setCursorFree(true)
+				end
+			end
+			return
+		elseif input.KeyCode == Enum.KeyCode.J then
+			if hud and hud.toggleAchievements then
+				hud.toggleAchievements()
+			end
+			return
+		end
 		if gameProcessed or input.KeyCode ~= Enum.KeyCode.Escape then
 			return
 		end
@@ -502,6 +529,11 @@ function UiManager.create(dependencies)
 	-- Стартовое состояние: главное меню, атмосфера и окно предупреждения.
 	openWindow(mainMenu)
 	Theme.show(welcomeWindow)
+	task.delay(0.8, function()
+		if mainMenu.Visible then
+			menuShowcase.play()
+		end
+	end)
 
 	return {
 		openMainMenu = function()

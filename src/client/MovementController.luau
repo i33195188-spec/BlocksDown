@@ -2,6 +2,7 @@
 -- Сервер подтверждает тягу и топливо, клиент отвечает за локальные эффекты.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local TimeEffects = require(script.Parent.TimeEffects)
@@ -26,6 +27,8 @@ function MovementController.create(dependencies)
 	local crouchHeld = false
 	local jetpackHeld = false
 	local jetpackVisual = false
+	local jetpackVelocity = nil
+	local fuelLevel = 100
 	local fxCharacter = nil
 	local fxAttachment = nil
 	local fxSound = nil
@@ -71,7 +74,62 @@ function MovementController.create(dependencies)
 		end)
 	end
 
+	local function clearLocalJetpackVelocity()
+		if jetpackVelocity then
+			pcall(function()
+				jetpackVelocity:Destroy()
+			end)
+			jetpackVelocity = nil
+		end
+	end
+
+	local function isAirborne(humanoid, root)
+		local state = humanoid:GetState()
+		return state == Enum.HumanoidStateType.Freefall
+			or state == Enum.HumanoidStateType.Jumping
+			or (state == Enum.HumanoidStateType.Physics and root.AssemblyLinearVelocity.Y > 1)
+			or humanoid.FloorMaterial == Enum.Material.Air
+	end
+
+	local function ensureLocalJetpackVelocity(character)
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root then
+			return nil
+		end
+		if jetpackVelocity and jetpackVelocity.Parent == root then
+			return jetpackVelocity
+		end
+		clearLocalJetpackVelocity()
+		jetpackVelocity = Instance.new("LinearVelocity")
+		jetpackVelocity.Name = "BlocksDownLocalJetpack"
+		jetpackVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+		jetpackVelocity.MaxForce = math.huge
+		jetpackVelocity.RelativeTo = Enum.ActuationRelativeTo.World
+		jetpackVelocity.Parent = root
+		return jetpackVelocity
+	end
+
+	RunService.Heartbeat:Connect(function()
+		if not enabled or not jetpackHeld or fuelLevel <= 0 then
+			clearLocalJetpackVelocity()
+			return
+		end
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not humanoid or not root or not isAirborne(humanoid, root) then
+			clearLocalJetpackVelocity()
+			return
+		end
+		local velocity = ensureLocalJetpackVelocity(character)
+		if velocity then
+			local moveDirection = humanoid.MoveDirection
+			velocity.VectorVelocity = Vector3.new(moveDirection.X * 22, 35, moveDirection.Z * 22)
+		end
+	end)
+
 	local function clearJetpackVisual()
+		clearLocalJetpackVelocity()
 		jetpackVisual = false
 		for _, emitter in ipairs(fxEmitters) do
 			if emitter.Parent then
@@ -180,6 +238,7 @@ function MovementController.create(dependencies)
 	local function setCursorFree(free)
 		cursorLocked = not free
 		UserInputService.MouseBehavior = free and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCurrentPosition
+		UserInputService.MouseIconEnabled = free
 	end
 
 	local function toggleCursor()
@@ -195,8 +254,9 @@ function MovementController.create(dependencies)
 			if typeof(state) ~= "table" then
 				return
 			end
+			fuelLevel = tonumber(state.Fuel) or fuelLevel
 			if hud and hud.setFuel then
-				hud.setFuel(state.Fuel)
+				hud.setFuel(fuelLevel)
 			end
 			setJetpackVisual(state.Jetpack == true)
 		end)
@@ -231,14 +291,29 @@ function MovementController.create(dependencies)
 		end
 	end)
 
+	local function requestJetpack()
+		jetpackHeld = true
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if humanoid and root and isAirborne(humanoid, root) then
+			ensureLocalJetpackVelocity(character)
+		end
+		sendMovement()
+	end
+
+	UserInputService.JumpRequest:Connect(function()
+		if enabled then
+			requestJetpack()
+		end
+	end)
+
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if not enabled then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Tab then
-			if not gameProcessed then
-				toggleCursor()
-			end
+			toggleCursor()
 			return
 		end
 		if gameProcessed or (hud and hud.isBlockingWindowOpen and hud.isBlockingWindowOpen()) then
@@ -258,8 +333,7 @@ function MovementController.create(dependencies)
 			end
 			sendMovement()
 		elseif input.KeyCode == Enum.KeyCode.Space then
-			jetpackHeld = true
-			sendMovement()
+			requestJetpack()
 		elseif input.KeyCode == Enum.KeyCode.C then
 			send({ Kind = "ToggleSlowMo" })
 		elseif input.KeyCode == Enum.KeyCode.V then
@@ -282,6 +356,7 @@ function MovementController.create(dependencies)
 			sendMovement()
 		elseif input.KeyCode == Enum.KeyCode.Space then
 			jetpackHeld = false
+			clearLocalJetpackVelocity()
 			sendMovement()
 		end
 	end)

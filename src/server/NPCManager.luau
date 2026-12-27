@@ -1,5 +1,4 @@
--- Два интерактивных NPC на активной карте.
--- Модели и диалоговые пузыри реплицируются клиентам; сервер отвечает за поведение.
+-- Полноценные NPC-rig с Humanoid и ИИ передвижения через Humanoid:MoveTo().
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +12,7 @@ local NPCManager = {}
 local initialized = false
 local npcsByMap = {}
 local timeStopped = false
+local timeScale = 1
 local scanAccumulator = 0
 local interactNpc = nil
 
@@ -30,23 +30,57 @@ local function findSpawn(root)
 end
 
 
-local function createPart(model, name, size, position, color, material, shape)
+local function getGroundPosition(position)
+	local origin = position + Vector3.new(0, 8, 0)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignored = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(ignored, player.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignored
+	local hit = workspace:Raycast(origin, Vector3.new(0, -40, 0), params)
+	local groundY = hit and hit.Position.Y or (position.Y - 4)
+	return Vector3.new(origin.X, groundY + 4, origin.Z)
+end
+
+
+local function createRigPart(model, name, size, position, color, material, canCollide)
 	local part = Instance.new("Part")
 	part.Name = name
 	part.Size = size
 	part.Position = position
 	part.Color = color
 	part.Material = material
-	part.Shape = shape or Enum.PartType.Block
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
+	part.Anchored = false
+	part.CanCollide = canCollide ~= false
+	part.CanQuery = true
 	part.CanTouch = false
-	part.Massless = true
-	-- Атрибут уже понимается модулем разрушений как запрет на разрушение.
 	part:SetAttribute("Indestructible", true)
 	part.Parent = model
 	return part
+end
+
+
+local function weldParts(part0, part1)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = part0
+	weld.Part1 = part1
+	weld.Parent = part0
+end
+
+
+local function createMotor(part0, part1, name)
+	local motor = Instance.new("Motor6D")
+	motor.Name = name
+	motor.C0 = part0.CFrame:toObjectSpace(part1.CFrame)
+	motor.C1 = CFrame.identity
+	motor.Part0 = part0
+	motor.Part1 = part1
+	motor.Parent = part0
+	return motor
 end
 
 
@@ -65,6 +99,13 @@ local function createDialogueGui(model, head, npcName, role)
 	bubble.BorderSizePixel = 0
 	bubble.Size = UDim2.fromScale(1, 1)
 	bubble.Parent = gui
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 46, 52)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 26, 30)),
+	})
+	gradient.Rotation = 90
+	gradient.Parent = bubble
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = bubble
@@ -113,31 +154,53 @@ local function createNpc(map, spawn, id, index)
 	local displayName = isMax and "Макс" or "Доктор Вектор"
 	local role = isMax and "ИНЖЕНЕР" or "ИССЛЕДОВАТЕЛЬ"
 	local offset = index == 1 and Vector3.new(-4, 0, 4) or Vector3.new(4, 0, 4)
-	local origin = spawn.Position + offset
+	local origin = getGroundPosition(spawn.Position + offset + Vector3.new(0, 4, 0))
 	local model = Instance.new("Model")
 	model.Name = isMax and "NpcMax" or "NpcVector"
 	model:SetAttribute("Npc", true)
 	model:SetAttribute("NpcId", id)
 
-	-- Отдельная палитра помогает отличить инженера от учёного.
 	local bodyColor = isMax and Color3.fromRGB(70, 85, 65) or Color3.fromRGB(70, 65, 110)
 	local skinColor = isMax and Color3.fromRGB(190, 145, 110) or Color3.fromRGB(210, 170, 140)
-	local torso = createPart(model, "Torso", Vector3.new(2, 2.4, 1), origin + Vector3.new(0, 2.2, 0), bodyColor, isMax and Enum.Material.Metal or Enum.Material.SmoothPlastic)
-	torso.CanQuery = true
-	local head = createPart(model, "Head", Vector3.new(1.25, 1.25, 1.25), origin + Vector3.new(0, 4, 0), skinColor, Enum.Material.SmoothPlastic)
-	createPart(model, "LeftArm", Vector3.new(0.65, 2, 0.65), origin + Vector3.new(-1.35, 2.2, 0), bodyColor, Enum.Material.SmoothPlastic)
-	createPart(model, "RightArm", Vector3.new(0.65, 2, 0.65), origin + Vector3.new(1.35, 2.2, 0), bodyColor, Enum.Material.SmoothPlastic)
-	createPart(model, "LeftLeg", Vector3.new(0.75, 1.8, 0.8), origin + Vector3.new(-0.55, 0.9, 0), Color3.fromRGB(40, 45, 55), Enum.Material.Rubber)
-	createPart(model, "RightLeg", Vector3.new(0.75, 1.8, 0.8), origin + Vector3.new(0.55, 0.9, 0), Color3.fromRGB(40, 45, 55), Enum.Material.Rubber)
+	local clothingColor = Color3.fromRGB(40, 45, 55)
+	local root = createRigPart(model, "HumanoidRootPart", Vector3.new(1, 2, 1), origin, bodyColor, Enum.Material.Metal, true)
+	local torso = createRigPart(model, "Torso", Vector3.new(2, 2, 1), origin + Vector3.new(0, 1.5, 0), bodyColor, isMax and Enum.Material.Metal or Enum.Material.SmoothPlastic, true)
+	local head = createRigPart(model, "Head", Vector3.new(1, 1, 1), origin + Vector3.new(0, 3.1, 0), skinColor, Enum.Material.SmoothPlastic, true)
+	local leftArm = createRigPart(model, "LeftArm", Vector3.new(0.6, 2, 0.6), origin + Vector3.new(-1.35, 1.5, 0), bodyColor, Enum.Material.SmoothPlastic, false)
+	local rightArm = createRigPart(model, "RightArm", Vector3.new(0.6, 2, 0.6), origin + Vector3.new(1.35, 1.5, 0), bodyColor, Enum.Material.SmoothPlastic, false)
+	local leftLeg = createRigPart(model, "LeftLeg", Vector3.new(0.7, 1.5, 0.8), origin + Vector3.new(-0.55, -0.75, 0), clothingColor, Enum.Material.Rubber, true)
+	local rightLeg = createRigPart(model, "RightLeg", Vector3.new(0.7, 1.5, 0.8), origin + Vector3.new(0.55, -0.75, 0), clothingColor, Enum.Material.Rubber, true)
+
+	weldParts(root, torso)
+	local neck = createMotor(torso, head, "Neck")
+	weldParts(torso, leftArm)
+	weldParts(torso, rightArm)
+	weldParts(root, leftLeg)
+	weldParts(root, rightLeg)
 
 	if isMax then
-		createPart(model, "Helmet", Vector3.new(1.45, 0.35, 1.45), origin + Vector3.new(0, 4.75, 0), Color3.fromRGB(245, 175, 25), Enum.Material.Neon)
+		local helmet = createRigPart(model, "Helmet", Vector3.new(1.2, 0.25, 1.2), head.Position + Vector3.new(0, 0.65, 0), Color3.fromRGB(245, 175, 25), Enum.Material.Neon, false)
+		weldParts(head, helmet)
+		local backpack = createRigPart(model, "Backpack", Vector3.new(0.8, 1, 0.4), torso.Position + Vector3.new(0, 0, 0.7), clothingColor, Enum.Material.Metal, false)
+		weldParts(torso, backpack)
 	else
-		createPart(model, "Goggles", Vector3.new(1.35, 0.35, 0.25), origin + Vector3.new(0, 4.15, -0.7), Color3.fromRGB(80, 220, 255), Enum.Material.Neon)
-		createPart(model, "Antenna", Vector3.new(0.12, 1.1, 0.12), origin + Vector3.new(0.45, 5, 0), Color3.fromRGB(80, 220, 255), Enum.Material.Neon)
+		local goggles = createRigPart(model, "Goggles", Vector3.new(1.1, 0.25, 0.2), head.Position + Vector3.new(0, 0.15, -0.55), Color3.fromRGB(80, 220, 255), Enum.Material.Neon, false)
+		weldParts(head, goggles)
+		local antenna = createRigPart(model, "Antenna", Vector3.new(0.1, 0.8, 0.1), head.Position + Vector3.new(0.4, 0.9, 0), Color3.fromRGB(80, 220, 255), Enum.Material.Neon, false)
+		weldParts(head, antenna)
 	end
 
-	model.PrimaryPart = torso
+	model.PrimaryPart = root
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Name = "Humanoid"
+	humanoid.WalkSpeed = 8
+	humanoid.JumpHeight = 7
+	humanoid.BreakJointsOnDeath = false
+	pcall(function()
+		humanoid.RequiresNeck = false
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	end)
+	humanoid.Parent = model
 	model.Parent = map
 	local _, dialogueLabel = createDialogueGui(model, head, displayName, role)
 
@@ -145,16 +208,32 @@ local function createNpc(map, spawn, id, index)
 		Id = id,
 		Name = displayName,
 		Model = model,
+		Humanoid = humanoid,
+		Root = root,
 		Head = head,
 		Torso = torso,
+		Neck = neck,
+		HomePosition = origin,
 		DialogueLabel = dialogueLabel,
 		LastPhraseIndex = 0,
 		LastSaid = 0,
 		LastGreeting = 0,
 		TypingVersion = 0,
-		MoveVersion = 0,
 		ReactionTimes = {},
+		Mode = "Wander",
+		Target = nil,
+		ModeUntil = 0,
+		NextDecision = 0,
+		Frozen = false,
+		FrozenParts = {},
 	}
+
+	humanoid.MoveToFinished:Connect(function(reached)
+		if reached and npc.Mode ~= "Panic" and not timeStopped then
+			npc.Mode = "Wander"
+			npc.NextDecision = 0
+		end
+	end)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ObjectText = "ПОГОВОРИТЬ"
@@ -208,7 +287,6 @@ local function say(npc, situation, ignoreTimeStop)
 	if #phrases == 0 then
 		return
 	end
-
 	local index = math.random(1, #phrases)
 	if #phrases > 1 and index == npc.LastPhraseIndex then
 		index = index % #phrases + 1
@@ -219,7 +297,6 @@ local function say(npc, situation, ignoreTimeStop)
 	local version = npc.TypingVersion
 	npc.DialogueLabel.Text = ""
 	npc.LastSaid = os.clock()
-
 	local characterCount = getTextLength(text)
 	task.spawn(function()
 		for characterIndex = 1, characterCount do
@@ -258,36 +335,49 @@ local function canReact(npc, kind)
 end
 
 
-local function moveNpc(npc, target, crouch)
-	npc.MoveVersion += 1
-	local version = npc.MoveVersion
-	local start = npc.Model:GetPivot()
-	task.spawn(function()
-		for step = 1, 8 do
-			if version ~= npc.MoveVersion or not npc.Model.Parent or timeStopped then
-				return
-			end
-			local ratio = step / 8
-			local position = start.Position:Lerp(target, ratio)
-			if crouch then
-				position -= Vector3.new(0, math.sin(ratio * math.pi) * 0.45, 0)
-			end
-			npc.Model:PivotTo(CFrame.new(position) * start.Rotation)
-			task.wait(0.03)
-		end
-	end)
+local function walkingSpeed(baseSpeed)
+	return baseSpeed * (timeStopped and 0 or timeScale)
+end
+
+
+local function setDestination(npc, target, mode, duration)
+	if timeStopped or not npc.Humanoid.Parent then
+		return
+	end
+	npc.Mode = mode
+	npc.Target = target
+	npc.ModeUntil = os.clock() + (duration or 4)
+	npc.NextDecision = npc.ModeUntil
+	npc.Humanoid.WalkSpeed = walkingSpeed(mode == "Panic" and 12 or 8)
+	npc.Humanoid:MoveTo(target)
+end
+
+
+local function wanderNpc(npc)
+	local angle = math.random() * math.pi * 2
+	local distance = 4 + math.random() * 8
+	local target = getGroundPosition(npc.HomePosition + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance))
+	setDestination(npc, target, "Wander", 5 + math.random() * 5)
 end
 
 
 local function fleeNpc(npc, fromPosition)
-	local current = npc.Model:GetPivot().Position
+	local current = npc.Root.Position
 	local away = current - fromPosition
 	if away.Magnitude < 0.1 then
 		away = Vector3.new(1, 0, 0)
 	end
-	local target = current + away.Unit * 4
-	target = Vector3.new(target.X, current.Y, target.Z)
-	moveNpc(npc, target, false)
+	local target = getGroundPosition(current + away.Unit * 7)
+	setDestination(npc, target, "Panic", 3)
+end
+
+
+local function inspectNpc(npc, position)
+	if npc.Mode == "Panic" then
+		return
+	end
+	local target = getGroundPosition(position + Vector3.new(0, 4, 0))
+	setDestination(npc, target, "Inspect", 4)
 end
 
 
@@ -298,52 +388,55 @@ function NPCManager.notify(kind, position, player)
 	for map, npcs in pairs(npcsByMap) do
 		if map.Parent then
 			for _, npc in ipairs(npcs) do
-				if not npc.Model.Parent then
-					continue
-				end
-				local npcPosition = npc.Model:GetPivot().Position
-				local reference = position
-				if not reference and player and player.Character then
-					local root = player.Character:FindFirstChild("HumanoidRootPart")
-					reference = root and root.Position or nil
-				end
-				local distance = reference and (npcPosition - reference).Magnitude or 100
-				local situation = nil
-				if kind == "C4Install" and distance < 18 then
-					situation = "C4Install"
-					if distance < 7 then
-						fleeNpc(npc, reference)
+				if npc.Model.Parent then
+					local npcPosition = npc.Root.Position
+					local reference = position
+					if not reference and player and player.Character then
+						local root = player.Character:FindFirstChild("HumanoidRootPart")
+						reference = root and root.Position or nil
 					end
-				elseif kind == "Explosion" and distance < 28 then
-					situation = "Explosion"
-					if distance < 14 then
-						moveNpc(npc, npcPosition, true)
+					local distance = reference and (npcPosition - reference).Magnitude or 100
+					local situation = nil
+					if kind == "C4Install" and distance < 18 then
+						situation = "C4Install"
+						if distance < 7 then
+							fleeNpc(npc, reference)
+						end
+					elseif kind == "Explosion" and distance < 28 then
+						situation = "Explosion"
+						if distance < 14 then
+							fleeNpc(npc, reference)
+						end
+					elseif kind == "SlowMo" and distance < 35 then
+						situation = "SlowMo"
+					elseif kind == "TimeStop" and distance < 35 then
+						situation = "TimeStop"
+					elseif kind == "Jetpack" and distance < 35 then
+						situation = "Jetpack"
+					elseif (kind == "Fuel" or kind == "LowFuel") and distance < 35 then
+						situation = "LowFuel"
+					elseif kind == "Crouch" and distance < 25 then
+						situation = "Crouch"
+					elseif kind == "Sprint" and distance < 25 then
+						situation = "Sprint"
+					elseif kind == "Melee" and distance < 20 then
+						situation = "Melee"
+					elseif kind == "Damage" and distance < 24 then
+						situation = "Damage"
+						inspectNpc(npc, reference)
+					elseif kind == "Glass" and distance < 20 then
+						situation = "Glass"
+						inspectNpc(npc, reference)
+					elseif kind == "Collapse" and distance < 25 then
+						situation = "Collapse"
+						inspectNpc(npc, reference)
+					elseif kind == "BigVoxel" and distance < 20 then
+						situation = "BigVoxel"
+						inspectNpc(npc, reference)
 					end
-				elseif kind == "SlowMo" and distance < 35 then
-					situation = "SlowMo"
-				elseif kind == "TimeStop" and distance < 35 then
-					situation = "TimeStop"
-				elseif kind == "Jetpack" and distance < 35 then
-					situation = "Jetpack"
-				elseif (kind == "Fuel" or kind == "LowFuel") and distance < 35 then
-					situation = "LowFuel"
-				elseif kind == "Crouch" and distance < 25 then
-					situation = "Crouch"
-				elseif kind == "Sprint" and distance < 25 then
-					situation = "Sprint"
-				elseif kind == "Melee" and distance < 20 then
-					situation = "Melee"
-				elseif kind == "Damage" and distance < 24 then
-					situation = "Damage"
-				elseif kind == "Glass" and distance < 20 then
-					situation = "Glass"
-				elseif kind == "Collapse" and distance < 25 then
-					situation = "Collapse"
-				elseif kind == "BigVoxel" and distance < 20 then
-					situation = "BigVoxel"
-				end
-				if situation and canReact(npc, kind) then
-					say(npc, situation, kind == "TimeStop")
+					if situation and canReact(npc, kind) then
+						say(npc, situation, kind == "TimeStop")
+					end
 				end
 			end
 		end
@@ -351,11 +444,60 @@ function NPCManager.notify(kind, position, player)
 end
 
 
-function NPCManager.setTimeState(stopped, _scale)
+local function freezeNpc(npc)
+	if npc.Frozen then
+		return
+	end
+	npc.Frozen = true
+	npc.FrozenParts = {}
+	for _, descendant in ipairs(npc.Model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			table.insert(npc.FrozenParts, {
+				Part = descendant,
+				Anchored = descendant.Anchored,
+				Linear = descendant.AssemblyLinearVelocity,
+				Angular = descendant.AssemblyAngularVelocity,
+			})
+			descendant.AssemblyLinearVelocity = Vector3.zero
+			descendant.AssemblyAngularVelocity = Vector3.zero
+			descendant.Anchored = true
+		end
+	end
+	npc.Humanoid.WalkSpeed = 0
+end
+
+
+local function unfreezeNpc(npc)
+	if not npc.Frozen then
+		return
+	end
+	for _, state in ipairs(npc.FrozenParts) do
+		if state.Part.Parent then
+			state.Part.Anchored = state.Anchored
+			if not state.Anchored then
+				state.Part.AssemblyLinearVelocity = state.Linear
+				state.Part.AssemblyAngularVelocity = state.Angular
+			end
+		end
+	end
+	npc.FrozenParts = {}
+	npc.Frozen = false
+	npc.Humanoid.WalkSpeed = walkingSpeed(8)
+	npc.NextDecision = 0
+end
+
+
+function NPCManager.setTimeState(stopped, scale)
 	timeStopped = stopped == true
+	timeScale = scale or 1
 	for _, npcs in pairs(npcsByMap) do
 		for _, npc in ipairs(npcs) do
-			npc.MoveVersion += 1
+			if timeStopped then
+				freezeNpc(npc)
+			else
+				unfreezeNpc(npc)
+				npc.Humanoid.WalkSpeed = walkingSpeed(8)
+			end
 		end
 	end
 end
@@ -383,6 +525,7 @@ local function scanMaps()
 	for _, npc in ipairs(npcs) do
 		task.delay(1, function()
 			say(npc, "MapStart", true)
+			wanderNpc(npc)
 		end)
 	end
 end
@@ -395,7 +538,13 @@ local function updateNpcs()
 			continue
 		end
 		for _, npc in ipairs(npcs) do
-			if npc.Model.Parent and not timeStopped then
+			if npc.Model.Parent and not timeStopped and not npc.Frozen then
+				if npc.Root.Position.Y < -50 then
+					local pivot = npc.Model:GetPivot()
+					npc.Model:PivotTo(CFrame.new(npc.HomePosition) * pivot.Rotation)
+					npc.Humanoid.Health = npc.Humanoid.MaxHealth
+					wanderNpc(npc)
+				end
 				local nearestPlayer = nil
 				local nearestDistance = 16
 				for _, player in ipairs(Players:GetPlayers()) do
@@ -413,12 +562,35 @@ local function updateNpcs()
 					local playerHead = nearestPlayer.Character:FindFirstChild("Head")
 					local flatTarget = Vector3.new(playerHead.Position.X, npc.Head.Position.Y, playerHead.Position.Z)
 					if (flatTarget - npc.Head.Position).Magnitude > 0.2 then
-						npc.Head.CFrame = CFrame.lookAt(npc.Head.Position, flatTarget)
+						local localDirection = npc.Torso.CFrame:VectorToObjectSpace(flatTarget - npc.Head.Position)
+						local yaw = math.atan2(localDirection.X, -localDirection.Z)
+						npc.Neck.DesiredAngle = math.clamp(yaw, -1.2, 1.2)
 					end
-					if nearestDistance < 3.5 and os.clock() - npc.LastGreeting > 15 then
-						npc.LastGreeting = os.clock()
-						say(npc, "Greeting")
+				end
+
+				local now = os.clock()
+				if npc.Mode == "Panic" or npc.Mode == "Inspect" then
+					if now >= npc.ModeUntil then
+						wanderNpc(npc)
 					end
+				elseif nearestPlayer and nearestDistance < 10 then
+					if nearestDistance < 3.5 then
+						if npc.Mode ~= "Idle" then
+							npc.Mode = "Idle"
+							npc.Humanoid:MoveTo(npc.Root.Position)
+						end
+						if now - npc.LastGreeting > 15 then
+							npc.LastGreeting = now
+							say(npc, "Greeting")
+						end
+					elseif now >= npc.NextDecision then
+						local playerRoot = nearestPlayer.Character:FindFirstChild("HumanoidRootPart")
+						if playerRoot then
+							setDestination(npc, playerRoot.Position, "Approach", 2)
+						end
+					end
+				elseif now >= npc.NextDecision or npc.Mode ~= "Wander" then
+					wanderNpc(npc)
 				end
 			end
 		end
