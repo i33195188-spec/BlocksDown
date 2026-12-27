@@ -32,12 +32,8 @@ function SpawnCleaner.run()
 		end
 	end
 
-	-- Удаляем обломки с тегом SpawnDebris, которые появятся на карте позже.
-	CollectionService:GetTagSignal("SpawnDebris"):Connect(function(part)
-		if part and part:IsA("BasePart") then
-			part:Destroy()
-		end
-	end)
+	-- Обломки с тегом SpawnDebris удаляются тем же проходом выше (проверка HasTag),
+	-- отдельная подписка на теги не требуется.
 end
 
 

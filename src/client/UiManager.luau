@@ -24,18 +24,11 @@ function UiManager.create(dependencies)
 	local isInGame = false
 
 	local function openWindow(window)
-		if window:GetAttribute("TargetVisible") then
-			return
-		end
-		window.Visible = true
-		Theme.animateAppear(window)
+		Theme.show(window)
 	end
 
 	local function closeWindow(window)
-		if not window.Visible or window:GetAttribute("TargetVisible") == false then
-			return
-		end
-		Theme.animateDisappear(window)
+		Theme.hide(window)
 	end
 
 	-- ===== Главное меню =====
@@ -96,17 +89,25 @@ function UiManager.create(dependencies)
 	multiplayerWindow.Visible = false
 	multiplayerWindow.Parent = screenGui
 
+	-- Высота холста списков считается по UIListLayout (без AutomaticCanvasSize).
+	local function bindCanvasSize(scrollingFrame, layout)
+		local function updateCanvasSize()
+			scrollingFrame.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y)
+		end
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateCanvasSize)
+		updateCanvasSize()
+	end
+
 	local playerList = Instance.new("ScrollingFrame")
 	playerList.BackgroundTransparency = 1
 	playerList.Position = UDim2.fromOffset(24, 72)
 	playerList.Size = UDim2.fromOffset(392, 380)
-	playerList.CanvasSize = UDim2.new(0, 0, 0, 0)
-	playerList.AutomaticCanvasSize = Enum.AutomaticCanvasSize.Y
 	playerList.Parent = multiplayerWindow
 
 	local playerListLayout = Instance.new("UIListLayout")
 	playerListLayout.Padding = UDim.new(0, 8)
 	playerListLayout.Parent = playerList
+	bindCanvasSize(playerList, playerListLayout)
 
 	-- Строка игрока: круглая аватарка и ник.
 	local function createPlayerRow(targetPlayer)
@@ -176,13 +177,12 @@ function UiManager.create(dependencies)
 	settingsList.BackgroundTransparency = 1
 	settingsList.Position = UDim2.fromOffset(24, 72)
 	settingsList.Size = UDim2.fromOffset(712, 544)
-	settingsList.CanvasSize = UDim2.new(0, 0, 0, 0)
-	settingsList.AutomaticCanvasSize = Enum.AutomaticCanvasSize.Y
 	settingsList.Parent = settingsWindow
 
 	local settingsLayout = Instance.new("UIListLayout")
 	settingsLayout.Padding = UDim.new(0, 12)
 	settingsLayout.Parent = settingsList
+	bindCanvasSize(settingsList, settingsLayout)
 
 	-- Строка настройки: название, понятное описание и элемент управления справа.
 	local function createSettingRow(title, description, control)

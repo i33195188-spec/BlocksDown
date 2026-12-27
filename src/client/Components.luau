@@ -72,7 +72,16 @@ function Components.createSlider(minValue, maxValue, startValue, onValueChanged)
 		end
 	end)
 
+	local inputEndedConnection = nil
 	local inputChangedConnection = UserInputService.InputChanged:Connect(function(input)
+		if not container.Parent then
+			-- Элемент удалён — отписываемся от глобального ввода.
+			inputChangedConnection:Disconnect()
+			if inputEndedConnection then
+				inputEndedConnection:Disconnect()
+			end
+			return
+		end
 		if not isDragging then
 			return
 		end
@@ -80,14 +89,10 @@ function Components.createSlider(minValue, maxValue, startValue, onValueChanged)
 			updateFromInput(input.Position.X)
 		end
 	end)
-	local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
+	inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			isDragging = false
 		end
-	end)
-	container.Destroying:Once(function()
-		inputChangedConnection:Disconnect()
-		inputEndedConnection:Disconnect()
 	end)
 
 	return container

@@ -26,6 +26,9 @@ Theme.WindowTransparency = 0.15
 local appearTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 local buttonTweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
+-- Целевая видимость окон (слабые ключи, чтобы не удерживать удалённые элементы).
+local targetVisibility = setmetatable({}, { __mode = "k" })
+
 
 -- Скругление углов любого GUI-элемента.
 function Theme.addCorner(instance, radius)
@@ -190,7 +193,7 @@ end
 
 -- Плавное появление: выезд со сдвигом в бок, лёгкое увеличение и проявление.
 function Theme.animateAppear(gui)
-	gui:SetAttribute("TargetVisible", true)
+	targetVisibility[gui] = true
 	local basePosition = gui.Position
 	local baseSize = gui.Size
 	local baseBackgroundTransparency = gui.BackgroundTransparency
@@ -219,7 +222,7 @@ end
 
 -- Плавное скрытие: возврат сдвига и уменьшение, после завершения окно скрывается.
 function Theme.animateDisappear(gui)
-	gui:SetAttribute("TargetVisible", false)
+	targetVisibility[gui] = false
 	local basePosition = gui.Position
 	local baseSize = gui.Size
 	local baseBackgroundTransparency = gui.BackgroundTransparency
@@ -241,7 +244,7 @@ function Theme.animateDisappear(gui)
 	end
 	tween.Completed:Connect(function()
 		-- Если окно успели открыть заново, не трогаем его состояние.
-		if gui:GetAttribute("TargetVisible") == false then
+		if targetVisibility[gui] == false then
 			gui.Visible = false
 			gui.Position = basePosition
 			gui.Size = baseSize
@@ -251,6 +254,25 @@ function Theme.animateDisappear(gui)
 			end
 		end
 	end)
+end
+
+
+-- Плавно показывает окно (повторный вызов игнорируется).
+function Theme.show(gui)
+	if targetVisibility[gui] then
+		return
+	end
+	gui.Visible = true
+	Theme.animateAppear(gui)
+end
+
+
+-- Плавно скрывает окно.
+function Theme.hide(gui)
+	if targetVisibility[gui] == false or not gui.Visible then
+		return
+	end
+	Theme.animateDisappear(gui)
 end
 
 
