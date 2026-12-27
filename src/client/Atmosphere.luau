@@ -36,7 +36,6 @@ function Atmosphere.create(parent)
 	root.Name = "Atmosphere"
 	root.BackgroundTransparency = 1
 	root.Size = UDim2.fromScale(1, 1)
-	root.ClipsPixels = true
 	root.Active = false
 	root.Parent = parent
 
