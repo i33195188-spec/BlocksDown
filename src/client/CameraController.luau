@@ -30,6 +30,10 @@ local cameraTween = nil
 local bobTime = 0
 local shakeTime = 0
 local shakeStrength = 0
+local sprintActive = false
+local crouchActive = false
+local fovTween = nil
+local cameraOffsetTween = nil
 
 
 -- Полная прозрачность или видимость всех частей персонажа.
@@ -57,7 +61,7 @@ local function attachFirstPersonCamera(character)
 	player.CameraMode = Enum.CameraMode.LockFirstPerson
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = humanoid
-	camera.FieldOfView = settings.Fov
+	camera.FieldOfView = settings.Fov + (sprintActive and 6 or 0)
 	smoothedCameraCFrame = nil
 end
 
@@ -134,6 +138,25 @@ end
 function CameraController.enterOrbit()
 	isInGame = false
 	isTransitioning = false
+	sprintActive = false
+	crouchActive = false
+	if fovTween then
+		fovTween:Cancel()
+		fovTween = nil
+	end
+	if cameraOffsetTween then
+		cameraOffsetTween:Cancel()
+		cameraOffsetTween = nil
+	end
+	if camera and settings then
+		camera.FieldOfView = settings.Fov
+	end
+	if player and player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.CameraOffset = Vector3.zero
+		end
+	end
 	smoothedCameraCFrame = nil
 	if cameraTween then
 		cameraTween:Cancel()
@@ -204,11 +227,42 @@ function CameraController.addShake(strength, duration)
 end
 
 
--- Применяет текущий угол обзора из настроек.
+-- Плавно применяет угол обзора с небольшим бонусом для спринта.
 function CameraController.applyFov()
-	if camera and settings then
-		camera.FieldOfView = settings.Fov
+	if not camera or not settings then
+		return
 	end
+	if fovTween then
+		fovTween:Cancel()
+	end
+	local targetFov = settings.Fov + (sprintActive and 6 or 0)
+	fovTween = TweenService:Create(camera, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		FieldOfView = targetFov,
+	})
+	fovTween:Play()
+end
+
+
+function CameraController.setSprint(value)
+	sprintActive = value == true
+	CameraController.applyFov()
+end
+
+
+function CameraController.setCrouch(value)
+	crouchActive = value == true
+	local character = player and player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+	if cameraOffsetTween then
+		cameraOffsetTween:Cancel()
+	end
+	cameraOffsetTween = TweenService:Create(humanoid, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		CameraOffset = crouchActive and Vector3.new(0, -1.5, 0) or Vector3.zero,
+	})
+	cameraOffsetTween:Play()
 end
 
 

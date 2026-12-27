@@ -19,6 +19,8 @@ function UiManager.create(dependencies)
 	local player = dependencies.player
 	local camera = dependencies.camera
 	local settings = dependencies.settings
+	local hud = dependencies.hud
+	local movement = dependencies.movement
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BlocksDownInterface"
@@ -35,6 +37,7 @@ function UiManager.create(dependencies)
 	local atmosphere = Atmosphere.create(screenGui)
 
 	local isInGame = false
+	local returnToMainMenu = nil
 
 	local function openWindow(window)
 		Theme.show(window)
@@ -225,6 +228,9 @@ function UiManager.create(dependencies)
 		UDim2.new(0.5, -380, 0.5, -320),
 		function()
 			closeWindow(settingsWindow)
+			if movement then
+				movement.setCursorFree(not isInGame)
+			end
 		end
 	)
 	settingsWindow.Name = "SettingsWindow"
@@ -344,13 +350,22 @@ function UiManager.create(dependencies)
 		bobToggle
 	).Parent = settingsList
 
-	-- ===== Статус-бар в правом нижнем углу =====
+	local exitToMenuButton = Theme.createButton("ВЫЙТИ В ГЛАВНОЕ МЕНЮ", UDim2.fromOffset(700, 52), 16)
+	exitToMenuButton.BackgroundColor3 = Color3.fromRGB(150, 55, 35)
+	exitToMenuButton.Parent = settingsList
+	exitToMenuButton.Activated:Connect(function()
+		if returnToMainMenu then
+			returnToMainMenu()
+		end
+	end)
+
+	-- ===== Статус-бар в нижнем левом углу =====
 	local statusBar = Instance.new("Frame")
 	statusBar.Name = "StatusBar"
 	statusBar.BackgroundColor3 = Theme.Colors.Graphite
 	statusBar.BackgroundTransparency = 0.2
 	statusBar.BorderSizePixel = 0
-	statusBar.Position = UDim2.new(1, -424, 1, -210)
+	statusBar.Position = UDim2.new(0, 24, 1, -110)
 	statusBar.Size = UDim2.fromOffset(400, 88)
 	Theme.addCorner(statusBar, 10)
 	Theme.addStroke(statusBar, Theme.Colors.GraphiteLight, 0.6, 1)
@@ -371,10 +386,11 @@ function UiManager.create(dependencies)
 	local hintStatusLabel = createStatusLabel("", 11, Theme.Colors.TextMuted, Theme.Fonts.Medium, 16, 58, 368, 18)
 
 	local function updateStatusBar()
+		statusBar.Visible = isInGame
 		playerStatusLabel.Text = string.format("Игроков: %d", #Players:GetPlayers())
 		modeStatusLabel.Text = isInGame and "Режим: ПЕСОЧНИЦА" or "Режим: МЕНЮ"
 		hintStatusLabel.Text = isInGame
-			and "WASD // 1–4 / колесо — инструмент // Esc — меню"
+			and "WASD // SHIFT — бег // C/V — время // TAB — курсор"
 			or "Выберите режим // Esc — закрыть окно"
 	end
 	updateStatusBar()
@@ -390,6 +406,12 @@ function UiManager.create(dependencies)
 			end
 			isInGame = true
 			updateStatusBar()
+			if hud then
+				hud.setInGame(true)
+			end
+			if movement then
+				movement.setEnabled(true)
+			end
 			Atmosphere.fadeOut(atmosphere)
 			Theme.hide(welcomeWindow)
 			if dependencies.weapons then
@@ -401,6 +423,26 @@ function UiManager.create(dependencies)
 		end,
 	})
 
+	returnToMainMenu = function()
+		isInGame = false
+		updateStatusBar()
+		if hud then
+			hud.setInGame(false)
+		end
+		if movement then
+			movement.notifyMenu()
+		end
+		if dependencies.weapons then
+			dependencies.weapons.setEnabled(false)
+		end
+		mapSelector.close()
+		Atmosphere.fadeIn(atmosphere)
+		camera.enterOrbit()
+		closeWindow(settingsWindow)
+		closeWindow(multiplayerWindow)
+		openWindow(mainMenu)
+	end
+
 	-- ===== Поведение кнопок =====
 	sandboxButton.Activated:Connect(function()
 		mapSelector.open()
@@ -408,8 +450,14 @@ function UiManager.create(dependencies)
 	settingsButton.Activated:Connect(function()
 		if settingsWindow.Visible then
 			closeWindow(settingsWindow)
+			if movement then
+				movement.setCursorFree(not isInGame)
+			end
 		else
 			openWindow(settingsWindow)
+			if movement then
+				movement.setCursorFree(true)
+			end
 		end
 	end)
 
@@ -434,22 +482,20 @@ function UiManager.create(dependencies)
 		if gameProcessed or input.KeyCode ~= Enum.KeyCode.Escape then
 			return
 		end
+		if hud and hud.handleEscape and hud.handleEscape() then
+			return
+		end
 		if mapSelector.isOpen() then
 			mapSelector.close()
 		elseif multiplayerWindow.Visible then
 			closeWindow(multiplayerWindow)
 		elseif settingsWindow.Visible then
 			closeWindow(settingsWindow)
-		elseif isInGame then
-			isInGame = false
-			updateStatusBar()
-			Atmosphere.fadeIn(atmosphere)
-			if dependencies.weapons then
-				dependencies.weapons.setEnabled(false)
+			if movement then
+				movement.setCursorFree(not isInGame)
 			end
-			mapSelector.notifyMenu()
-			camera.enterOrbit()
-			openWindow(mainMenu)
+		elseif isInGame then
+			returnToMainMenu()
 		end
 	end)
 
@@ -461,6 +507,13 @@ function UiManager.create(dependencies)
 		openMainMenu = function()
 			openWindow(mainMenu)
 		end,
+		openSettings = function()
+			openWindow(settingsWindow)
+			if movement then
+				movement.setCursorFree(true)
+			end
+		end,
+		returnToMainMenu = returnToMainMenu,
 	}
 end
 

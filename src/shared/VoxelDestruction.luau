@@ -603,6 +603,11 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 						local rayWave = math.sin(angle * 7 + seed) * 0.22 + math.cos(angle * 11 - seed) * 0.16
 						local jagged = math.noise(math.cos(angle) * 3.1 + seed, math.sin(angle) * 3.1) * 0.35 + rayWave
 						rLimit = effectiveRadius * (1 + jagged)
+					else
+						-- Шум растёт к краю, оставляя центр пролома предсказуемым.
+						local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
+						local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
+						rLimit = effectiveRadius + edgeNoise * edgeFactor
 					end
 
 					local broken = dist <= rLimit

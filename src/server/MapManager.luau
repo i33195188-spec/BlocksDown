@@ -4,6 +4,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local AchievementManager = require(script.Parent.AchievementManager)
+
 local MapManager = {}
 
 local mapFolder = nil
@@ -176,6 +178,8 @@ local function selectMap(player, mapName)
 		end
 		connection:Disconnect()
 		teleportToCharacter(character, spawn)
+		AchievementManager.record(player, "MapStart", 1)
+		AchievementManager.record(player, "MapVisit", 1, { MapName = mapName })
 		mapSelectedEvent:FireClient(player, mapName)
 	end)
 	local success = pcall(function()
@@ -189,8 +193,12 @@ end
 
 
 local function onMenuEntered(player)
-	-- Отменяем ожидающую загрузку и очищаем персонажа при возврате в меню.
+	-- Отменяем ожидающую загрузку, выгружаем карту и очищаем персонажа.
 	selectionTokens[player] = (selectionTokens[player] or 0) + 1
+	local activeMap = workspace:FindFirstChild("ActiveMap")
+	if activeMap then
+		activeMap:Destroy()
+	end
 	local character = player.Character
 	if character then
 		local success = pcall(function()

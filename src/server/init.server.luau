@@ -31,6 +31,18 @@ local function requireServerModule(name)
 	return require(module)
 end
 
+local AchievementManager = requireServerModule("AchievementManager")
+AchievementManager.setup()
+
+local NPCManager = requireServerModule("NPCManager")
+NPCManager.setup()
+
+local TimeManager = requireServerModule("TimeManager")
+TimeManager.setup()
+
+local GameplayManager = requireServerModule("GameplayManager")
+GameplayManager.setup()
+
 local DestructionEngine = requireServerModule("DestructionEngine")
 
 -- RemoteEvent создаётся до загрузки остальных серверных модулей.

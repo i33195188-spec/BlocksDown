@@ -6,6 +6,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local AchievementManager = require(script.Parent.AchievementManager)
+local NPCManager = require(script.Parent.NPCManager)
+
 local weapons = nil
 local function getWeapons()
 	if not weapons then
@@ -153,23 +156,69 @@ local DESTRUCTION_FORCE = {
 }
 
 
-local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal)
+local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal, player)
 	local destruction = getVoxelDestruction()
 	if not destruction then
-		return
+		return 0
 	end
 
 	local isExplosion = EXPLOSIVE_KINDS[kind] == true and not suppressExplosionFX
 	local force = DESTRUCTION_FORCE[kind] or 45
+	local materialName = primaryPart and primaryPart.Material and primaryPart.Material.Name or nil
+	local isGlass = primaryPart and primaryPart.Material == Enum.Material.Glass
+	local broken = 0
 
 	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
 	if type(destruction.Destroy) == "function" then
-		destruction.Destroy(position, radius, force, isExplosion, surfaceNormal)
+		broken = destruction.Destroy(position, radius, force, isExplosion, surfaceNormal) or 0
 	elseif type(destruction.destroyInRadius) == "function" then
+		local result
 		if suppressExplosionFX then
-			destruction.destroyInRadius(position, radius, quality, primaryPart, "C4_NoFX")
+			result = destruction.destroyInRadius(position, radius, quality, primaryPart, "C4_NoFX")
 		else
-			destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
+			result = destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
+		end
+		if type(result) == "number" then
+			broken = result
+		elseif result then
+			broken = 1
+		end
+	end
+
+	if player then
+		if broken > 0 then
+			local damage = broken * 100 + math.round(radius * 50)
+			AchievementManager.record(player, "Voxels", broken)
+			AchievementManager.record(player, "VoxelsSingle", broken)
+			AchievementManager.record(player, "Damage", damage)
+			AchievementManager.record(player, "DamageSingle", damage)
+			if materialName then
+				AchievementManager.record(player, "Material_" .. materialName, broken)
+			end
+			if isGlass then
+				AchievementManager.record(player, "Glass", broken)
+				AchievementManager.record(player, "GlassSingle", broken)
+			end
+			if kind == "Melee" then
+				AchievementManager.record(player, "MeleeHit", 1)
+				NPCManager.notify("Melee", position, player)
+			elseif kind == "Burner" then
+				AchievementManager.record(player, "BurnerUse", 1)
+			end
+			NPCManager.notify("Damage", position, player)
+			if isGlass then
+				NPCManager.notify("Glass", position, player)
+			end
+			if broken >= 20 then
+				NPCManager.notify("BigVoxel", position, player)
+			end
+		end
+		if EXPLOSIVE_KINDS[kind] then
+			AchievementManager.record(player, "Explosion", 1)
+			if kind == "C4" then
+				AchievementManager.record(player, "C4Explosion", 1)
+			end
+			NPCManager.notify("Explosion", position, player)
 		end
 	end
 
@@ -177,6 +226,7 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 	if (kind == "Barrel" or kind == "ExplosiveBarrel") and TriggerExplosion then
 		TriggerExplosion(position, radius)
 	end
+	return broken
 end
 
 
@@ -632,7 +682,7 @@ local function detonateC4(player, quality, radius)
 		if targetPart and not targetPart.Parent then
 			targetPart = nil
 		end
-		destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal)
+		destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal, player)
 		TriggerExplosion(position, radius)
 	end
 end
@@ -670,6 +720,8 @@ local function handleC4(player, action, fallbackPart, fallbackPosition, fallback
 		return
 	end
 	charge.Model:SetAttribute("C4OwnerUserId", player.UserId)
+	AchievementManager.record(player, "C4Install", 1)
+	NPCManager.notify("C4Install", hitPosition, player)
 	local charges = chargesByPlayer[player] or {}
 	table.insert(charges, charge)
 	chargesByPlayer[player] = charges
@@ -694,7 +746,7 @@ local function addFuseSpark(part)
 end
 
 
-local function throwExplosive(origin, direction, hit, definition, quality)
+local function throwExplosive(player, origin, direction, hit, definition, quality)
 	local target = hit and hit.Position or origin + direction * math.min(definition.Range, 12)
 	local explosive = Instance.new("Part")
 	explosive.Name = definition.Kind
@@ -723,7 +775,7 @@ local function throwExplosive(origin, direction, hit, definition, quality)
 		if explosive.Parent then
 			local position = explosive.Position
 			explosive:Destroy()
-			destroyAt(position, definition.Radius, quality, nil, definition.Kind)
+			destroyAt(position, definition.Radius, quality, hit and hit.Instance or nil, definition.Kind, false, nil, player)
 		end
 	end)
 end
@@ -777,7 +829,7 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 			local distance = toTarget.Magnitude
 			if distance <= 2 then
 				rocket:Destroy()
-				destroyAt(target, 8, quality, nil, "Rocket")
+				destroyAt(target, 8, quality, nil, "Rocket", false, nil, player)
 				return
 			end
 			local stepDirection = toTarget.Unit
@@ -793,14 +845,14 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 			if hit and hit.Instance ~= rocket then
 				local position = hit.Position
 				rocket:Destroy()
-				destroyAt(position, 8, quality, hit.Instance, "Rocket")
+				destroyAt(position, 8, quality, hit.Instance, "Rocket", false, nil, player)
 				return
 			end
 		end
 		if rocket.Parent then
 			local position = rocket.Position
 			rocket:Destroy()
-			destroyAt(position, 8, quality, nil, "Rocket")
+			destroyAt(position, 8, quality, nil, "Rocket", false, nil, player)
 		end
 	end)
 end
@@ -922,9 +974,10 @@ local function onAction(player, action)
 		launchRocket(player, origin, direction, hitPosition, quality)
 		return
 	elseif kind == "Dynamite" or kind == "Firecracker" then
-		throwExplosive(origin, direction, hit, definition, quality)
+		throwExplosive(player, origin, direction, hit, definition, quality)
 		return
 	elseif kind == "Extinguisher" then
+		AchievementManager.record(player, "ExtinguisherUse", 1)
 		extinguishAt(hitPosition)
 		return
 	end
@@ -939,7 +992,7 @@ local function onAction(player, action)
 	if kind == "Burner" then
 		spawnFlame(hitPosition + hitNormal * 0.2)
 	end
-	destroyAt(hitPosition, definition.Radius, quality, hitPart, kind, false, hitNormal)
+	destroyAt(hitPosition, definition.Radius, quality, hitPart, kind, false, hitNormal, player)
 end
 
 
