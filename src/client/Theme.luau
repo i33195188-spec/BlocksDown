@@ -38,6 +38,7 @@ local buttonTweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDi
 
 -- Целевая видимость окон (слабые ключи, чтобы не удерживать удалённые элементы).
 local targetVisibility = setmetatable({}, { __mode = "k" })
+local lockedAnimationIds = setmetatable({}, { __mode = "k" })
 local uiSounds = {}
 local pendingSounds = {}
 
@@ -272,21 +273,39 @@ function Theme.createButton(text, size, textSize, onClick)
 end
 
 
--- Короткая вибрация Rotation не спорит с UIListLayout при заблокированной кнопке.
-local function shakeLockedButton(button)
-	local function tweenRotation(value, duration, completed)
-		local tween = TweenService:Create(button, TweenInfo.new(duration), { Rotation = value })
-		if completed then
-			tween.Completed:Connect(completed)
+-- Красная подсветка и shake заблокированной кнопки с возвратом через 0,5 секунды.
+local function shakeLockedButton(button, stroke)
+	local animationId = (lockedAnimationIds[button] or 0) + 1
+	lockedAnimationIds[button] = animationId
+	local lockedRed = Color3.fromRGB(235, 55, 55)
+
+	button.BackgroundColor3 = lockedRed
+	button.BackgroundTransparency = 0.05
+	stroke.Color = lockedRed
+	stroke.Transparency = 0.1
+
+	task.delay(0.5, function()
+		if lockedAnimationIds[button] ~= animationId or not button.Parent then
+			return
 		end
-		tween:Play()
-	end
-	tweenRotation(-3, 0.05, function()
-		tweenRotation(3, 0.05, function()
-			tweenRotation(-2, 0.05, function()
-				tweenRotation(0, 0.05)
-			end)
-		end)
+		TweenService:Create(button, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = Theme.Colors.Graphite,
+			BackgroundTransparency = 0.35,
+		}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Color = Theme.Colors.GraphiteLight,
+			Transparency = 0.7,
+		}):Play()
+	end)
+
+	task.spawn(function()
+		for _, angle in ipairs({ -4, 4, -3, 3, -2, 0 }) do
+			if lockedAnimationIds[button] ~= animationId or not button.Parent then
+				return
+			end
+			TweenService:Create(button, TweenInfo.new(0.07), { Rotation = angle }):Play()
+			task.wait(0.07)
+		end
 	end)
 end
 
@@ -427,7 +446,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	if locked then
 		button.Activated:Connect(function()
 			Theme.playUiSound("Error")
-			shakeLockedButton(button)
+			shakeLockedButton(button, stroke)
 		end)
 	elseif onClick then
 		button.Activated:Connect(onClick)

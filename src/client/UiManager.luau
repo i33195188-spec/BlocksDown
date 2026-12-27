@@ -7,6 +7,7 @@ local SocialService = game:GetService("SocialService")
 local UserInputService = game:GetService("UserInputService")
 
 local Atmosphere = require(script.Parent.Atmosphere)
+local MapSelector = require(script.Parent.MapSelector)
 local WelcomeWindow = require(script.Parent.WelcomeWindow)
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
@@ -380,20 +381,26 @@ function UiManager.create(dependencies)
 
 	-- Предупреждение создаётся последним, поэтому отображается поверх меню.
 	local welcomeWindow = WelcomeWindow.create(screenGui)
+	local mapSelector = MapSelector.create({
+		parent = screenGui,
+		onPlay = function()
+			isInGame = true
+			updateStatusBar()
+			Atmosphere.fadeOut(atmosphere)
+			Theme.hide(welcomeWindow)
+			if dependencies.weapons then
+				dependencies.weapons.setEnabled(true)
+			end
+			closeWindow(mainMenu)
+			closeWindow(multiplayerWindow)
+			closeWindow(settingsWindow)
+			camera.enterFirstPerson()
+		end,
+	})
 
 	-- ===== Поведение кнопок =====
 	sandboxButton.Activated:Connect(function()
-		isInGame = true
-		updateStatusBar()
-		Atmosphere.fadeOut(atmosphere)
-		Theme.hide(welcomeWindow)
-		if dependencies.weapons then
-			dependencies.weapons.setEnabled(true)
-		end
-		closeWindow(mainMenu)
-		closeWindow(multiplayerWindow)
-		closeWindow(settingsWindow)
-		camera.enterFirstPerson()
+		mapSelector.open()
 	end)
 	settingsButton.Activated:Connect(function()
 		if settingsWindow.Visible then
@@ -424,7 +431,9 @@ function UiManager.create(dependencies)
 		if gameProcessed or input.KeyCode ~= Enum.KeyCode.Escape then
 			return
 		end
-		if multiplayerWindow.Visible then
+		if mapSelector.isOpen() then
+			mapSelector.close()
+		elseif multiplayerWindow.Visible then
 			closeWindow(multiplayerWindow)
 		elseif settingsWindow.Visible then
 			closeWindow(settingsWindow)

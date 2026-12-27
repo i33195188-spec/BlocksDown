@@ -167,11 +167,12 @@ local function createFragment(part, localPoint, center, radius, budget, glass)
 	end
 	local force = 18 + radius * 6
 	fragment:ApplyImpulse(direction * force + Vector3.new(0, force * 0.35, 0))
-	fragment:ApplyAngleImpulse(Vector3.new(
+	-- AssemblyAngularVelocity надёжно задаёт вращение без вызова несуществующего метода.
+	fragment.AssemblyAngularVelocity = Vector3.new(
 		math.random(-1, 1),
 		math.random(-1, 1),
 		math.random(-1, 1)
-	) * force * 0.08)
+	) * force * 0.08
 
 	task.delay(math.random(6, 8), function()
 		if fragment.Parent then

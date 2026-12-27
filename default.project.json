@@ -15,6 +15,10 @@
       }
     },
 
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true
+    },
+
     "StarterPlayer": {
       "StarterPlayerScripts": {
         "Client": {
