@@ -128,8 +128,86 @@ local function spawnFlame(position)
 end
 
 
+local IMPACT_SOUND_IDS = {
+	Shotgun = "rbxassetid://130113322",
+	Melee = "rbxassetid://282906960",
+}
+
+
+local function spawnImpactSound(position, kind)
+	local soundId = IMPACT_SOUND_IDS[kind]
+	if not soundId then
+		return
+	end
+	local holder = Instance.new("Part")
+	holder.Name = "ImpactSound"
+	holder.Size = Vector3.new(0.1, 0.1, 0.1)
+	holder.Transparency = 1
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CanQuery = false
+	holder.CanTouch = false
+	holder.CFrame = CFrame.new(position)
+	holder.Parent = workspace
+
+	local sound = Instance.new("Sound")
+	sound.Volume = kind == "Shotgun" and 0.35 or 0.25
+	sound.PlaybackSpeed = kind == "Shotgun" and 0.85 or 0.65
+	sound.EmitterSize = 12
+	local success = pcall(function()
+		sound.SoundId = soundId
+		sound.Parent = holder
+	end)
+	if not success then
+		holder:Destroy()
+		return
+	end
+
+	local function play()
+		if sound.Parent then
+			pcall(function()
+				sound:Play()
+			end)
+		end
+	end
+	if sound.IsLoaded then
+		play()
+	else
+		local connection = nil
+		connection = sound.Loaded:Connect(function()
+			connection:Disconnect()
+			play()
+		end)
+		task.delay(3, function()
+			connection:Disconnect()
+		end)
+	end
+	task.delay(3, function()
+		if holder.Parent then
+			holder:Destroy()
+		end
+	end)
+end
+
+
 local function spawnExplosionEffect(position, radius)
-	spawnParticleBurst(position, Color3.fromRGB(245, 175, 25), 0.4, 45, 9, 1)
+	-- Короткая яркая вспышка только для взрывчатых инструментов.
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(245, 175, 25)
+	light.Brightness = 6
+	light.Range = radius * 2
+	light.CFrame = CFrame.new(position)
+	light.Parent = workspace
+	task.delay(0.12, function()
+		if light.Parent then
+			light:Destroy()
+		end
+	end)
+
+	-- Густой тёмный дым и искры образуют облачный взрыв.
+	spawnParticleBurst(position, Color3.fromRGB(45, 45, 48), 2.0, 55, 5, 0)
+	spawnParticleBurst(position, Color3.fromRGB(245, 175, 25), 0.3, 35, 9, 1)
+
 	local success = pcall(function()
 		local explosion = Instance.new("Explosion")
 		explosion.Position = position
@@ -150,15 +228,29 @@ local function spawnExplosionEffect(position, radius)
 end
 
 
-local function destroyAt(position, radius, quality, primaryPart)
+local EXPLOSIVE_KINDS = {
+	Rocket = true,
+	C4 = true,
+	Dynamite = true,
+	Firecracker = true,
+}
+
+
+local function destroyAt(position, radius, quality, primaryPart, kind)
 	local destruction = getVoxelDestruction()
 	if destruction then
 		destruction.destroyInRadius(position, radius, quality, primaryPart)
 	end
-	if radius >= 2 then
+	if EXPLOSIVE_KINDS[kind] then
 		spawnExplosionEffect(position, radius)
-	else
-		spawnParticleBurst(position, Color3.fromRGB(245, 175, 25), 0.25, 18, 4, 0)
+	elseif kind == "Shotgun" then
+		-- Только выстрел, лёгкая пыль и щепки в месте попадания.
+		spawnImpactSound(position, kind)
+		spawnParticleBurst(position, Color3.fromRGB(160, 150, 130), 0.25, 12, 2, 0)
+	elseif kind == "Melee" then
+		-- Глухой удар и крошка без вспышки и взрывного дыма.
+		spawnImpactSound(position, kind)
+		spawnParticleBurst(position, Color3.fromRGB(130, 120, 105), 0.2, 8, 1.5, 0)
 	end
 end
 
@@ -174,7 +266,7 @@ local function handleC4(player, hitPart, hitPosition, hitNormal, quality)
 			if charge.Part.Parent then
 				charge.Part:Destroy()
 			end
-			destroyAt(charge.Position, 7, quality, charge.TargetPart)
+			destroyAt(charge.Position, 7, quality, charge.TargetPart, "C4")
 		end
 		chargesByPlayer[player] = {}
 		return
@@ -249,7 +341,7 @@ local function throwExplosive(origin, direction, hit, definition, quality)
 		if explosive.Parent then
 			local position = explosive.Position
 			explosive:Destroy()
-			destroyAt(position, definition.Radius, quality, nil)
+			destroyAt(position, definition.Radius, quality, nil, definition.Kind)
 		end
 	end)
 end
@@ -294,14 +386,14 @@ local function launchRocket(player, origin, direction, quality)
 			if hit and hit.Instance ~= rocket then
 				local position = hit.Position
 				rocket:Destroy()
-				destroyAt(position, 8, quality, hit.Instance)
+				destroyAt(position, 8, quality, hit.Instance, "Rocket")
 				return
 			end
 		end
 		if rocket.Parent then
 			local position = rocket.Position
 			rocket:Destroy()
-			destroyAt(position, 8, quality, nil)
+			destroyAt(position, 8, quality, nil, "Rocket")
 		end
 	end)
 end
@@ -427,7 +519,7 @@ local function onAction(player, action)
 	if kind == "Burner" then
 		spawnFlame(hitPosition + hitNormal * 0.2)
 	end
-	destroyAt(hitPosition, definition.Radius, quality, hitPart)
+	destroyAt(hitPosition, definition.Radius, quality, hitPart, kind)
 end
 
 

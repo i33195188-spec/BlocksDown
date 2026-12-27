@@ -384,6 +384,10 @@ function UiManager.create(dependencies)
 	local mapSelector = MapSelector.create({
 		parent = screenGui,
 		onPlay = function()
+			local started = camera.enterFirstPerson()
+			if started == false then
+				return
+			end
 			isInGame = true
 			updateStatusBar()
 			Atmosphere.fadeOut(atmosphere)
@@ -394,7 +398,6 @@ function UiManager.create(dependencies)
 			closeWindow(mainMenu)
 			closeWindow(multiplayerWindow)
 			closeWindow(settingsWindow)
-			camera.enterFirstPerson()
 		end,
 	})
 
@@ -444,6 +447,7 @@ function UiManager.create(dependencies)
 			if dependencies.weapons then
 				dependencies.weapons.setEnabled(false)
 			end
+			mapSelector.notifyMenu()
 			camera.enterOrbit()
 			openWindow(mainMenu)
 		end

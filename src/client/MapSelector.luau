@@ -50,26 +50,35 @@ local function framePreviewModel(model, camera)
 	local center = (minimum + maximum) / 2
 	local size = maximum - minimum
 	model:MoveTo(model:GetPrimaryPartPosition() - center)
-	camera.CFrame = CFrame.lookAt(
-		Vector3.new(size.X * 0.8, size.Y * 0.6, math.max(size.Z * 1.5, size.X * 1.2) + 10),
-		Vector3.zero
-	)
+	-- Изометрический вид сверху сбоку: вся модель центрирована в начале координат.
+	local previewCenter = Vector3.zero
+	local viewRadius = size.Magnitude * 0.5
+	local distance = math.max(viewRadius * 2.2, 12)
+	local viewDirection = Vector3.new(0.7, 0.8, 0.7).Unit
+	camera.CFrame = CFrame.lookAt(previewCenter + viewDirection * distance, previewCenter)
 	camera.FieldOfView = 60
+	camera.FarClipDistance = math.max(1000, distance * 3)
 end
 
 
 function MapSelector.create(dependencies)
 	local parent = dependencies.parent
 	local onPlay = dependencies.onPlay
-	local remotes = { List = nil, Select = nil }
+	local remotes = { List = nil, Select = nil, Selected = nil, Error = nil, Menu = nil, Connected = false }
+	local pendingMapName = nil
+	local pendingReset = nil
+	local pendingId = 0
 
 	local window = nil
+	local requestClose = nil
 	window = Theme.createWindow(
 		"ВЫБОР КАРТЫ",
 		UDim2.fromOffset(900, 540),
 		UDim2.new(0.5, -450, 0.5, -270),
 		function()
-			Theme.hide(window)
+			if requestClose then
+				requestClose()
+			end
 		end
 	)
 	window.Name = "MapSelector"
@@ -97,6 +106,12 @@ function MapSelector.create(dependencies)
 	cardsPadding.PaddingBottom = UDim.new(0, 8)
 	cardsPadding.Parent = cardsScroll
 
+	local statusLabel = Theme.createLabel("", 12, Theme.Colors.Accent, Theme.Fonts.Medium)
+	statusLabel.AutomaticSize = Enum.AutomaticSize.None
+	statusLabel.Position = UDim2.fromOffset(24, 496)
+	statusLabel.Size = UDim2.fromOffset(852, 24)
+	statusLabel.Parent = window
+
 	local function bindHorizontalCanvas()
 		cardsLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 			cardsScroll.CanvasSize = UDim2.fromOffset(cardsLayout.AbsoluteContentSize.X, 0)
@@ -105,17 +120,69 @@ function MapSelector.create(dependencies)
 	end
 	bindHorizontalCanvas()
 
+	local function handleMapSelected(mapName)
+		if pendingMapName ~= mapName then
+			return
+		end
+		local reset = pendingReset
+		pendingMapName = nil
+		pendingReset = nil
+		pendingId += 1
+		statusLabel.Text = ""
+		if reset then
+			reset()
+		end
+		Theme.hide(window)
+		if onPlay then
+			onPlay(mapName)
+		end
+	end
+
+
+	local function handleMapError(message)
+		pendingId += 1
+		if remotes.Menu then
+			remotes.Menu:FireServer()
+		end
+		if pendingReset then
+			pendingReset()
+		end
+		pendingMapName = nil
+		pendingReset = nil
+		statusLabel.Text = tostring(message or "Не удалось выбрать карту")
+		statusLabel.TextColor3 = Color3.fromRGB(235, 55, 55)
+	end
+
+
+	local function connectEvents()
+		if remotes.Connected then
+			return
+		end
+		remotes.Selected.OnClientEvent:Connect(handleMapSelected)
+		remotes.Error.OnClientEvent:Connect(handleMapError)
+		remotes.Connected = true
+	end
+
+
 	local function ensureRemotes()
-		if remotes.List and remotes.Select then
+		if remotes.List and remotes.Select and remotes.Selected and remotes.Error and remotes.Menu then
+			connectEvents()
 			return true
 		end
 		local folder = ReplicatedStorage:WaitForChild("BlocksDownRemotes", 2)
 		if not folder then
 			return false
 		end
-		remotes.List = folder:WaitForChild("MapList", 2)
-		remotes.Select = folder:WaitForChild("SelectMap", 2)
-		return remotes.List ~= nil and remotes.Select ~= nil
+		remotes.List = remotes.List or folder:WaitForChild("MapList", 2)
+		remotes.Select = remotes.Select or folder:WaitForChild("SelectMap", 2)
+		remotes.Selected = remotes.Selected or folder:WaitForChild("MapSelected", 2)
+		remotes.Error = remotes.Error or folder:WaitForChild("MapError", 2)
+		remotes.Menu = remotes.Menu or folder:WaitForChild("MenuEntered", 2)
+		if remotes.List and remotes.Select and remotes.Selected and remotes.Error and remotes.Menu then
+			connectEvents()
+			return true
+		end
+		return false
 	end
 
 
@@ -232,11 +299,20 @@ function MapSelector.create(dependencies)
 				return
 			end
 			starting = true
-			remotes.Select:FireServer(map.Name)
-			Theme.hide(window)
-			if onPlay then
-				onPlay(map.Name)
+			pendingMapName = map.Name
+			pendingId += 1
+			local requestId = pendingId
+			pendingReset = function()
+				starting = false
 			end
+			statusLabel.Text = "Загрузка карты..."
+			statusLabel.TextColor3 = Theme.Colors.Accent
+			remotes.Select:FireServer(map.Name)
+			task.delay(10, function()
+				if pendingId == requestId and pendingMapName == map.Name then
+					handleMapError("Сервер не ответил. Попробуйте еще раз.")
+				end
+			end)
 		end)
 		return card
 	end
@@ -274,6 +350,7 @@ function MapSelector.create(dependencies)
 
 
 	local function open()
+		statusLabel.Text = ""
 		Theme.show(window)
 		renderMaps({}, "Загрузка карт...")
 		task.spawn(function()
@@ -286,13 +363,29 @@ function MapSelector.create(dependencies)
 	end
 
 
+	requestClose = function()
+		if pendingReset then
+			pendingReset()
+		end
+		pendingMapName = nil
+		pendingReset = nil
+		pendingId += 1
+		if remotes.Menu then
+			remotes.Menu:FireServer()
+		end
+		Theme.hide(window)
+	end
+
 	return {
 		open = open,
-		close = function()
-			Theme.hide(window)
-		end,
+		close = requestClose,
 		isOpen = function()
 			return window.Visible
+		end,
+		notifyMenu = function()
+			if remotes.Menu then
+				remotes.Menu:FireServer()
+			end
 		end,
 	}
 end

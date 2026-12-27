@@ -166,17 +166,17 @@ end
 -- Режим игры: плавный переход камеры к голове и вид от первого лица.
 function CameraController.enterFirstPerson()
 	if isInGame then
-		return
+		return true
+	end
+	-- Персонажа загружает только сервер после выбора карты.
+	local character = player.Character or player:WaitForChild("Character", 10)
+	if not character then
+		warn("BlocksDown: персонаж не загружен сервером")
+		return false
 	end
 	isInGame = true
 	stopOrbit()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
-
-	local character = player.Character
-	if not character then
-		player:LoadCharacter()
-		character = player.CharacterAdded:Wait()
-	end
 	setCharacterTransparency(character, 1)
 
 	-- Плавный переход (Lerp) камеры из орбиты к голове персонажа.
@@ -193,6 +193,7 @@ function CameraController.enterFirstPerson()
 		end
 	end)
 	cameraTween:Play()
+	return true
 end
 
 

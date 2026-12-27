@@ -9,6 +9,10 @@ local MapManager = {}
 local mapFolder = nil
 local previewFolder = nil
 local initialized = false
+local mapSelectedEvent = nil
+local mapErrorEvent = nil
+local menuEnteredEvent = nil
+local selectionTokens = {}
 
 
 local function ensureFolder(parent, name)
@@ -131,35 +135,13 @@ local function teleportToCharacter(character, spawn)
 end
 
 
-local function teleportPlayer(player, spawn)
-	if not spawn then
-		return
-	end
-	local character = player.Character
-	if character then
-		teleportToCharacter(character, spawn)
-		return
-	end
-
-	local connection = nil
-	connection = player.CharacterAdded:Connect(function(newCharacter)
-		if connection then
-			connection:Disconnect()
-		end
-		teleportToCharacter(newCharacter, spawn)
-	end)
-	pcall(function()
-		player:LoadCharacter()
-	end)
-end
-
-
 local function selectMap(player, mapName)
 	if type(mapName) ~= "string" then
 		return
 	end
 	local map = mapFolder:FindFirstChild(mapName)
 	if not map or not isMapContainer(map) then
+		mapErrorEvent:FireClient(player, "Карта не найдена")
 		return
 	end
 
@@ -177,7 +159,47 @@ local function selectMap(player, mapName)
 	-- VoxelDestruction применяет правила ко всем клонированным частям:
 	-- SpawnLocation, персонажи и Basalt остаются неуязвимыми.
 
-	teleportPlayer(player, findSpawn(clone))
+	local spawn = findSpawn(clone)
+	if not spawn then
+		mapErrorEvent:FireClient(player, "На выбранной карте нет SpawnLocation")
+		return
+	end
+
+	-- Персонаж загружается только после выбора карточки и появления ActiveMap.
+	selectionTokens[player] = (selectionTokens[player] or 0) + 1
+	local token = selectionTokens[player]
+	local connection = nil
+	connection = player.CharacterAdded:Connect(function(character)
+		if selectionTokens[player] ~= token then
+			connection:Disconnect()
+			return
+		end
+		connection:Disconnect()
+		teleportToCharacter(character, spawn)
+		mapSelectedEvent:FireClient(player, mapName)
+	end)
+	local success = pcall(function()
+		player:LoadCharacter()
+	end)
+	if not success then
+		connection:Disconnect()
+		mapErrorEvent:FireClient(player, "Не удалось загрузить персонажа")
+	end
+end
+
+
+local function onMenuEntered(player)
+	-- Отменяем ожидающую загрузку и очищаем персонажа при возврате в меню.
+	selectionTokens[player] = (selectionTokens[player] or 0) + 1
+	local character = player.Character
+	if character then
+		local success = pcall(function()
+			player.Character = nil
+		end)
+		if not success then
+			character:Destroy()
+		end
+	end
 end
 
 
@@ -205,7 +227,28 @@ function MapManager.setup()
 		selectMapEvent.Name = "SelectMap"
 		selectMapEvent.Parent = remotes
 	end
+
+	mapSelectedEvent = remotes:FindFirstChild("MapSelected")
+	if not mapSelectedEvent then
+		mapSelectedEvent = Instance.new("RemoteEvent")
+		mapSelectedEvent.Name = "MapSelected"
+		mapSelectedEvent.Parent = remotes
+	end
+	mapErrorEvent = remotes:FindFirstChild("MapError")
+	if not mapErrorEvent then
+		mapErrorEvent = Instance.new("RemoteEvent")
+		mapErrorEvent.Name = "MapError"
+		mapErrorEvent.Parent = remotes
+	end
+	menuEnteredEvent = remotes:FindFirstChild("MenuEntered")
+	if not menuEnteredEvent then
+		menuEnteredEvent = Instance.new("RemoteEvent")
+		menuEnteredEvent.Name = "MenuEntered"
+		menuEnteredEvent.Parent = remotes
+	end
+
 	selectMapEvent.OnServerEvent:Connect(selectMap)
+	menuEnteredEvent.OnServerEvent:Connect(onMenuEntered)
 
 	-- Превью готовятся асинхронно, не блокируя создание RemoteEvent.
 	task.spawn(refreshPreviews)
