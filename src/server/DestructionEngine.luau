@@ -140,28 +140,37 @@ local EXPLOSIVE_KINDS = {
 }
 
 
-local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX)
+local DESTRUCTION_FORCE = {
+	Melee = 24,
+	Shotgun = 32,
+	Burner = 12,
+	Rocket = 55,
+	C4 = 60,
+	Dynamite = 55,
+	Firecracker = 28,
+	Extinguisher = 10,
+	Planks = 10,
+}
+
+
+local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal)
 	local destruction = getVoxelDestruction()
 	if not destruction then
 		return
 	end
 
-	-- Для новой системы взрыва отключаем старую ветку FX модуля,
-	-- но оставляем его воксельную логику и все защиты нетронутыми.
-	if suppressExplosionFX then
-		if type(destruction.Destroy) == "function" then
-			destruction.Destroy(position, radius, kind == "C4" and 60 or 45, false, nil)
-		elseif type(destruction.destroyInRadius) == "function" then
-			destruction.destroyInRadius(position, radius, quality, primaryPart, "C4_NoFX")
-		end
-		return
-	end
+	local isExplosion = EXPLOSIVE_KINDS[kind] == true and not suppressExplosionFX
+	local force = DESTRUCTION_FORCE[kind] or 45
 
-	-- Поддерживаем оба варианта экспорта модуля без nil-вызова.
-	if type(destruction.destroyInRadius) == "function" then
-		destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
-	elseif type(destruction.Destroy) == "function" then
-		destruction.Destroy(position, radius, 45, EXPLOSIVE_KINDS[kind] == true, nil)
+	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
+	if type(destruction.Destroy) == "function" then
+		destruction.Destroy(position, radius, force, isExplosion, surfaceNormal)
+	elseif type(destruction.destroyInRadius) == "function" then
+		if suppressExplosionFX then
+			destruction.destroyInRadius(position, radius, quality, primaryPart, "C4_NoFX")
+		else
+			destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
+		end
 	end
 
 	-- Бочки могут вызывать ту же систему взрыва через свой kind.
@@ -488,7 +497,6 @@ end
 
 
 local function createC4Charge(hitPart, hitPosition, hitNormal)
-	local hitPos = hitPosition + hitNormal * 0.3
 	local sourceModel = cloneC4Model()
 	local prepared = sourceModel and prepareC4Model(sourceModel) or nil
 
@@ -506,11 +514,42 @@ local function createC4Charge(hitPart, hitPosition, hitNormal)
 
 	local model = prepared.Model
 	local handle = prepared.Handle
+	model.Name = "C4"
 	model.Parent = workspace
-	local pivotSuccess = pcall(function()
-		model:PivotTo(CFrame.lookAt(hitPos, hitPos + hitNormal))
+
+	local oriented = false
+	local centerPosition = hitPosition
+	local orientationSuccess = pcall(function()
+		model:PivotTo(CFrame.identity)
+		local boundsSuccess, boundingCFrame, modelSize = pcall(function()
+			return model:GetBoundingBox()
+		end)
+		if not boundsSuccess or not boundingCFrame or not modelSize then
+			return
+		end
+
+		-- Если тонкая ось модели не Z, компенсируем поворот локальной осью.
+		local correction = CFrame.identity
+		local modelDepth = modelSize.Z
+		if modelSize.Y < modelSize.Z and modelSize.Y <= modelSize.X then
+			correction = CFrame.Angles(math.rad(90), 0, 0)
+			modelDepth = modelSize.Y
+		elseif modelSize.X < modelSize.Z and modelSize.X <= modelSize.Y then
+			correction = CFrame.Angles(0, math.rad(90), 0)
+			modelDepth = modelSize.X
+		end
+		modelDepth = math.max(0.1, modelDepth)
+
+		local hitPos = hitPosition
+		centerPosition = hitPos + hitNormal * (modelDepth * 0.5 + 0.05)
+		local cframe = CFrame.lookAt(
+			hitPos + hitNormal * (modelDepth * 0.5 + 0.05),
+			hitPos + hitNormal * (modelDepth * 0.5 + 1.05)
+		) * correction
+		model:PivotTo(cframe)
+		oriented = true
 	end)
-	if not pivotSuccess then
+	if not orientationSuccess or not oriented then
 		model:Destroy()
 		return nil
 	end
@@ -533,15 +572,41 @@ local function createC4Charge(hitPart, hitPosition, hitNormal)
 		Model = model,
 		Handle = handle,
 		Part = handle,
-		Position = hitPos,
+		Position = centerPosition,
 		TargetPart = hitPart,
+		Normal = hitNormal,
 	}
 end
 
 
 local function detonateC4(player, quality, radius)
-	local charges = chargesByPlayer[player]
-	if not charges or #charges == 0 then
+	local charges = chargesByPlayer[player] or {}
+	local knownCharges = {}
+	for _, charge in ipairs(charges) do
+		if charge.Model then
+			knownCharges[charge.Model] = true
+		end
+	end
+
+	-- Дополняем список зарядами, которые реально находятся в Workspace.
+	for _, descendant in ipairs(workspace:GetDescendants()) do
+		if descendant:IsA("Model") and descendant.Name == "C4" and not knownCharges[descendant] then
+			if descendant:GetAttribute("C4OwnerUserId") == player.UserId then
+				local primaryPart = descendant.PrimaryPart
+				if primaryPart then
+					table.insert(charges, {
+						Model = descendant,
+						Handle = primaryPart,
+						Part = primaryPart,
+						Position = primaryPart.Position,
+						TargetPart = nil,
+					})
+					knownCharges[descendant] = true
+				end
+			end
+		end
+	end
+	if #charges == 0 then
 		return
 	end
 	chargesByPlayer[player] = {}
@@ -567,7 +632,7 @@ local function detonateC4(player, quality, radius)
 		if targetPart and not targetPart.Parent then
 			targetPart = nil
 		end
-		destroyAt(position, radius, quality, targetPart, "C4", true)
+		destroyAt(position, radius, quality, targetPart, "C4", true, charge.Normal)
 		TriggerExplosion(position, radius)
 	end
 end
@@ -604,6 +669,7 @@ local function handleC4(player, action, fallbackPart, fallbackPosition, fallback
 	if not charge then
 		return
 	end
+	charge.Model:SetAttribute("C4OwnerUserId", player.UserId)
 	local charges = chargesByPlayer[player] or {}
 	table.insert(charges, charge)
 	chargesByPlayer[player] = charges
@@ -873,7 +939,7 @@ local function onAction(player, action)
 	if kind == "Burner" then
 		spawnFlame(hitPosition + hitNormal * 0.2)
 	end
-	destroyAt(hitPosition, definition.Radius, quality, hitPart, kind)
+	destroyAt(hitPosition, definition.Radius, quality, hitPart, kind, false, hitNormal)
 end
 
 

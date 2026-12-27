@@ -138,19 +138,16 @@ function WeaponController.create(dependencies)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or not enabled then
+		if not enabled then
 			return
 		end
-		local slot = KEY_TO_SLOT[input.KeyCode]
-		if slot then
-			hotbar.select(slot)
-			return
+
+		-- Детонацию не фильтруем по gameProcessed: ПКМ и F должны работать всегда.
+		local isC4Detonation = input.UserInputType == Enum.UserInputType.MouseButton2
+		if input.KeyCode == Enum.KeyCode.F then
+			isC4Detonation = true
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			triggerHeld = true
-			useWeapon(false)
-		elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-			-- Глобальная детонация работает даже при выбранном другом слоте.
+		if isC4Detonation then
 			if actionRemote then
 				actionRemote:FireServer({
 					Command = "DetonateC4",
@@ -162,6 +159,20 @@ function WeaponController.create(dependencies)
 			if definition and definition.Kind == "C4" then
 				ViewModel.playAction(selected)
 			end
+			return
+		end
+
+		if gameProcessed then
+			return
+		end
+		local slot = KEY_TO_SLOT[input.KeyCode]
+		if slot then
+			hotbar.select(slot)
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			triggerHeld = true
+			useWeapon(false)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
