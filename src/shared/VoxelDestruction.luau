@@ -1,24 +1,306 @@
--- Воксельное разрушение BLOCKS DOWN.
--- Алгоритм разбиения и физические осколки адаптирован из прикреплённого модуля.
--- Большие блоки разрезаются только в локальной области, чтобы стена не разваливалась целиком.
-
+-- ServerScriptService -> ModuleScript "VoxelDestruction" (Часть 1/2)
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 
 local VoxelDestruction = {}
 
--- В BlocksDown используется воксель 1×1×1; разбиение большой детали ограничено 4×4×4.
-local MIN_VOXEL_SIZE = 1
+local MIN_VOXEL_SIZE = 1.6
 local MAX_SCRAPS_PER_HIT = 28
 local SCRAP_LIFETIME = 7.5
 
-local QUALITY_SCRAP_LIMITS = {
-	Low = 8,
-	Medium = 20,
-	High = 28,
+local IGNORED_NAMES = {
+	Baseplate = true,
+	Terrain = true,
+	PlankPreviewGhost = true,
+	SprayPaint = true,
+	VoxelScrap = true,
+	GlassShard = true,
 }
 
+local function isPlayerCharacterPart(part: Instance): boolean
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character and part:IsDescendantOf(plr.Character) then
+			return true
+		end
+	end
+	return false
+end
+
+local function isProtectedPart(part: Instance?): boolean
+	if not part or not part:IsA("BasePart") then
+		return true
+	end
+	if part:IsA("SpawnLocation") or isPlayerCharacterPart(part) then
+		return true
+	end
+	local fullName = string.lower(part:GetFullName())
+	return part.Material == Enum.Material.Basalt or string.find(fullName, "basalt", 1, true) ~= nil
+end
+
+
+local function canDestroyPart(part: Instance?): boolean
+	if isProtectedPart(part) then return false end
+	if not part or not part:IsA("BasePart") then return false end
+	if not part.Parent or IGNORED_NAMES[part.Name] then return false end
+	if part:IsA("SpawnLocation") or part:IsA("Terrain") then return false end
+	if part:GetAttribute("AnchoredPermanent") or part:GetAttribute("IsFoundation") then return false end
+	if part.Position.Y - (part.Size.Y * 0.5) <= 0.6 and part.Size.X > 40 and part.Size.Z > 40 then
+		return false
+	end
+	if isPlayerCharacterPart(part) then return false end
+
+	-- Разрушаем всё, что помечено тегом Destructible, либо любые обычные детали построек/стёкла
+	if CollectionService:HasTag(part, "Destructible") then
+		return true
+	end
+	if part.Material == Enum.Material.Glass or part.Name == "WoodPlank" or part:GetAttribute("CollapsedPart") then
+		return true
+	end
+	if part.Anchored and part.CanCollide and part.Size.Magnitude < 120 then
+		return true
+	end
+	return false
+end
+
+local function playDestructionFX(pos: Vector3, radius: number, isExplosion: boolean, isGlass: boolean)
+	local anchor = Instance.new("Part")
+	anchor.Name = "DestructionFXAnchor"
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.Position = pos
+	anchor.Parent = workspace
+	Debris:AddItem(anchor, 3.5)
+
+	local snd = Instance.new("Sound", anchor)
+	if isGlass then
+		snd.SoundId = "rbxassetid://9114122625"
+		snd.Volume = 0.75
+		snd.PlaybackSpeed = 1.65
+	elseif isExplosion then
+		snd.SoundId = "rbxassetid://165969964"
+		snd.Volume = math.clamp(0.65 + radius * 0.04, 0.7, 1.4)
+		snd.PlaybackSpeed = math.clamp(1.1 - radius * 0.015, 0.7, 1.1)
+	else
+		snd.SoundId = "rbxassetid://9114122625"
+		snd.Volume = 0.65
+		snd.PlaybackSpeed = 0.85
+	end
+	snd:Play()
+
+	if isExplosion then
+		local flash = Instance.new("PointLight", anchor)
+		flash.Color = Color3.fromRGB(255, 175, 55)
+		flash.Range = math.clamp(radius * 3.5, 14, 55)
+		flash.Brightness = 6
+		Debris:AddItem(flash, 0.16)
+
+		local firePe = Instance.new("ParticleEmitter", anchor)
+		firePe.Color = ColorSequence.new(Color3.fromRGB(255, 225, 110), Color3.fromRGB(235, 75, 20))
+		firePe.Size = NumberSequence.new(math.max(1.5, radius * 0.45), math.max(3.5, radius * 1.1))
+		firePe.Transparency = NumberSequence.new(0.1, 1)
+		firePe.Lifetime = NumberRange.new(0.25, 0.55)
+		firePe.Speed = NumberRange.new(radius * 1.8, radius * 4.2)
+		firePe.SpreadAngle = Vector2.new(180, 180)
+		firePe.LightEmission = 1
+		firePe.Enabled = false
+		firePe:Emit(math.clamp(math.floor(radius * 4), 14, 48))
+
+		local smokePe = Instance.new("ParticleEmitter", anchor)
+		smokePe.Color = ColorSequence.new(Color3.fromRGB(65, 65, 70), Color3.fromRGB(35, 35, 38))
+		smokePe.Size = NumberSequence.new(math.max(2.0, radius * 0.6), math.max(5.0, radius * 1.5))
+		smokePe.Transparency = NumberSequence.new(0.35, 1)
+		smokePe.Lifetime = NumberRange.new(0.8, 1.6)
+		smokePe.Speed = NumberRange.new(radius * 0.8, radius * 2.2)
+		smokePe.SpreadAngle = Vector2.new(180, 180)
+		smokePe.Enabled = false
+		smokePe:Emit(math.clamp(math.floor(radius * 3), 10, 36))
+	else
+		local dustPe = Instance.new("ParticleEmitter", anchor)
+		dustPe.Color = ColorSequence.new(isGlass and Color3.fromRGB(215, 240, 255) or Color3.fromRGB(165, 160, 150))
+		dustPe.Size = NumberSequence.new(0.6, 1.8)
+		dustPe.Transparency = NumberSequence.new(0.3, 1)
+		dustPe.Lifetime = NumberRange.new(0.35, 0.7)
+		dustPe.Speed = NumberRange.new(5, 14)
+		dustPe.SpreadAngle = Vector2.new(180, 180)
+		dustPe.Enabled = false
+		dustPe:Emit(12)
+	end
+end
+-- ServerScriptService -> ModuleScript "VoxelDestruction" (Часть 2/2)
+local function spawnDebrisPiece(cf: CFrame, size: Vector3, color: Color3, mat: Enum.Material, transparency: number, blastPos: Vector3, force: number)
+	local piece = Instance.new("Part")
+	piece.Name = (mat == Enum.Material.Glass) and "GlassShard" or "VoxelScrap"
+	piece.Size = size
+	piece.CFrame = cf
+	piece.Color = color
+	piece.Material = mat
+	piece.Transparency = transparency
+	piece.Anchored = false
+	piece.CanCollide = true
+	piece.Parent = workspace
+
+	local diff = piece.Position - blastPos
+	local dir = (diff.Magnitude > 0.05) and diff.Unit or Vector3.new(math.random() - 0.5, 0.8, math.random() - 0.5).Unit
+	local impulseVec = (dir * force * (0.65 + math.random() * 0.6)) + Vector3.new(0, force * 0.35, 0)
+
+	piece:ApplyImpulse(impulseVec * piece:GetMass())
+	piece:ApplyAngularImpulse(Vector3.new(math.random(-18, 18), math.random(-18, 18), math.random(-18, 18)) * piece:GetMass())
+
+	Debris:AddItem(piece, SCRAP_LIFETIME + math.random() * 2.5)
+end
+
+-- Деление крупной детали на воксельные блоки вокруг точки удара
+local function shatterPartIntoVoxels(part: BasePart, blastPos: Vector3, radius: number, force: number, scrapBudget: { Count: number }): number
+	local pSize = part.Size
+	local pCF = part.CFrame
+	local pColor = part.Color
+	local pMat = part.Material
+	local pTrans = part.Transparency
+	local parentFolder = part.Parent
+	local wasTagged = CollectionService:HasTag(part, "Destructible")
+
+	-- Если деталь уже достаточно маленькая — превращаем её целиком в летящий обломок
+	if pSize.X <= MIN_VOXEL_SIZE * 1.45 and pSize.Y <= MIN_VOXEL_SIZE * 1.45 and pSize.Z <= MIN_VOXEL_SIZE * 1.45 then
+		part:Destroy()
+		if scrapBudget.Count < MAX_SCRAPS_PER_HIT then
+			scrapBudget.Count += 1
+			spawnDebrisPiece(pCF, pSize, pColor, pMat, pTrans, blastPos, force)
+		end
+		return 1
+	end
+
+	-- Вычисляем шаг сетки вокселей (не более 4x4x4 = 64 кусков за раз для стабильного FPS)
+	local divX = math.clamp(math.floor(pSize.X / MIN_VOXEL_SIZE), 1, 4)
+	local divY = math.clamp(math.floor(pSize.Y / MIN_VOXEL_SIZE), 1, 4)
+	local divZ = math.clamp(math.floor(pSize.Z / MIN_VOXEL_SIZE), 1, 4)
+
+	if divX == 1 and divY == 1 and divZ == 1 then
+		part:Destroy()
+		if scrapBudget.Count < MAX_SCRAPS_PER_HIT then
+			scrapBudget.Count += 1
+			spawnDebrisPiece(pCF, pSize, pColor, pMat, pTrans, blastPos, force)
+		end
+		return 1
+	end
+
+	local cellSize = Vector3.new(pSize.X / divX, pSize.Y / divY, pSize.Z / divZ)
+	local startOffset = Vector3.new(-pSize.X * 0.5 + cellSize.X * 0.5, -pSize.Y * 0.5 + cellSize.Y * 0.5, -pSize.Z * 0.5 + cellSize.Z * 0.5)
+	local destroyedCount = 0
+
+	part:Destroy()
+
+	for ix = 0, divX - 1 do
+		for iy = 0, divY - 1 do
+			for iz = 0, divZ - 1 do
+				local localPos = startOffset + Vector3.new(ix * cellSize.X, iy * cellSize.Y, iz * cellSize.Z)
+				local worldCF = pCF * CFrame.new(localPos)
+				local dist = (worldCF.Position - blastPos).Magnitude
+
+				if dist <= radius * 1.15 then
+					destroyedCount += 1
+					if scrapBudget.Count < MAX_SCRAPS_PER_HIT and math.random() < 0.75 then
+						scrapBudget.Count += 1
+						local shardSize = cellSize * (0.72 + math.random() * 0.22)
+						spawnDebrisPiece(worldCF, shardSize, pColor, pMat, pTrans, blastPos, force)
+					end
+				else
+					-- Уцелевший воксель остаётся частью постройки
+					local block = Instance.new("Part")
+					block.Name = "VoxelBlock"
+					block.Size = cellSize
+					block.CFrame = worldCF
+					block.Color = pColor
+					block.Material = pMat
+					block.Transparency = pTrans
+					block.Anchored = true
+					block.CanCollide = true
+					if wasTagged then
+						CollectionService:AddTag(block, "Destructible")
+					end
+					block.Parent = parentFolder
+				end
+			end
+		end
+	end
+
+	return math.max(1, destroyedCount)
+end
+
+-- Основная функция разрушения в радиусе
+function VoxelDestruction.Destroy(pos: Vector3, radius: number, force: number, isExplosion: boolean?, normal: Vector3?): number
+	if _G.IsTimeStopped then
+		return 0
+	end
+
+	local effectiveRadius = math.max(1.2, radius or 4.0)
+	local effectiveForce = force or 45
+	local expl = (isExplosion == true)
+
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then table.insert(ignore, plr.Character) end
+	end
+	overlap.FilterDescendantsInstances = ignore
+
+	local partsInBlast = workspace:GetPartBoundsInRadius(pos, effectiveRadius, overlap)
+	local totalBroken = 0
+	local hitAnyGlass = false
+	local scrapBudget = { Count = 0 }
+
+	for _, obj in ipairs(partsInBlast) do
+		if canDestroyPart(obj) then
+			local part = obj :: BasePart
+			if part.Material == Enum.Material.Glass then
+				hitAnyGlass = true
+			end
+			totalBroken += shatterPartIntoVoxels(part, pos, effectiveRadius, effectiveForce, scrapBudget)
+		end
+	end
+
+	-- Толкаем уже лежащие рядом обломки и бочки ударной волной
+	if expl then
+		local pushRadius = effectiveRadius * 1.8
+		local nearbyDynamic = workspace:GetPartBoundsInRadius(pos, pushRadius, overlap)
+		for _, obj in ipairs(nearbyDynamic) do
+			if obj:IsA("BasePart") and not obj.Anchored and not isProtectedPart(obj) then
+				local diff = obj.Position - pos
+				local dist = math.max(1, diff.Magnitude)
+				local factor = math.clamp(1 - (dist / pushRadius), 0.15, 1.0)
+				obj:ApplyImpulse((diff.Unit + Vector3.new(0, 0.45, 0)).Unit * (effectiveForce * 0.8 * factor) * obj:GetMass())
+			end
+		end
+
+		-- Отправляем клиентам эффект тряски камеры и красной виньетки
+		local fxRemote = ReplicatedStorage:FindFirstChild("TeardownFXRemote")
+		if fxRemote and fxRemote:IsA("RemoteEvent") then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+				if root and root:IsA("BasePart") then
+					local shakeRad = math.max(32, effectiveRadius * 3.2)
+					if (root.Position - pos).Magnitude <= shakeRad then
+						fxRemote:FireClient(plr, "BarrelRagdoll", pos, effectiveForce, shakeRad)
+					end
+				end
+			end
+		end
+	end
+
+	if totalBroken > 0 or expl then
+		playDestructionFX(pos, effectiveRadius, expl, hitAnyGlass and not expl)
+	end
+
+	return totalBroken
+end
+
+-- Адаптер BLOCKS DOWN: радиус передаётся из Shared.Weapons,
+-- основная физика и эффекты остаются в прикреплённом методе Destroy.
 local EXPLOSIVE_KINDS = {
 	Rocket = true,
 	C4 = true,
@@ -38,397 +320,14 @@ local FORCE_BY_KIND = {
 	Planks = 10,
 }
 
-local IGNORED_NAMES = {
-	VoxelDebris = true,
-	VoxelScrap = true,
-	GlassShard = true,
-	VoxelEffect = true,
-	DestructionFXAnchor = true,
-	ImpactSound = true,
-}
-
-
-local function isPlayerPart(part)
-	local current = part
-	while current and current ~= workspace do
-		if current:IsA("Model") and Players:GetPlayerFromCharacter(current) then
-			return true
-		end
-		current = current.Parent
-	end
-	return false
-end
-
-
--- Жёсткая защита: персонажи, спавн, Basalt и технические объекты никогда не разрушаются.
-function VoxelDestruction.isIndestructible(part)
-	if not part or not part:IsA("BasePart") or not part.Parent then
-		return true
-	end
-
-	-- GetFullName включает название детали и всех родителей, без учёта регистра.
-	local fullName = string.lower(part:GetFullName())
-	if part.Material == Enum.Material.Basalt or string.find(fullName, "basalt", 1, true) then
-		return true
-	end
-	if part:IsA("SpawnLocation") or string.find(fullName, "spawn", 1, true) or isPlayerPart(part) then
-		return true
-	end
-	if IGNORED_NAMES[part.Name] or string.find(fullName, "blocksdownviewmodel", 1, true) then
-		return true
-	end
-	return false
-end
-
-
-local function canDestroyPart(part)
-	return not VoxelDestruction.isIndestructible(part)
-end
-
-
-local function isGlass(part)
-	return part.Material == Enum.Material.Glass or part.Transparency > 0.2
-end
-
-
-local function createBudget(quality)
-	return {
-		Remaining = math.min(MAX_SCRAPS_PER_HIT, QUALITY_SCRAP_LIMITS[quality] or QUALITY_SCRAP_LIMITS.Medium),
-	}
-end
-
-
-local function copyDestructibleTag(source, destination)
-	if CollectionService:HasTag(source, "Destructible") then
-		CollectionService:AddTag(destination, "Destructible")
-	end
-end
-
-
--- Создаёт физический осколок по алгоритму прикреплённого модуля.
-local function spawnDebrisPiece(cf, size, color, material, transparency, blastPos, force, budget, glass)
-	if budget.Remaining <= 0 then
-		return false
-	end
-	budget.Remaining -= 1
-
-	local piece = Instance.new("Part")
-	piece.Name = glass and "GlassShard" or "VoxelDebris"
-	piece.Shape = glass and Enum.PartType.Wedge or Enum.PartType.Block
-	piece.Size = glass and Vector3.new(size.X, size.Y, math.min(size.Z, 0.18)) or size
-	piece.Color = color
-	piece.Material = material
-	piece.Transparency = transparency
-	piece.Anchored = false
-	piece.CanCollide = true
-	piece.CanQuery = false
-	piece.CanTouch = true
-	piece.CastShadow = false
-	piece.Parent = workspace
-	piece.CFrame = cf
-
-	local difference = piece.Position - blastPos
-	local fallback = Vector3.new(math.random() - 0.5, 0.8, math.random() - 0.5)
-	if fallback.Magnitude < 0.01 then
-		fallback = Vector3.new(0, 1, 0)
-	end
-	local direction = difference.Magnitude > 0.05 and difference.Unit or fallback.Unit
-	local impulse = (direction * force * (0.65 + math.random() * 0.6) + Vector3.new(0, force * 0.35, 0))
-		* piece:GetMass()
-	piece:ApplyImpulse(impulse)
-	piece.AssemblyAngularVelocity = Vector3.new(
-		math.random(-18, 18),
-		math.random(-18, 18),
-		math.random(-18, 18)
-	) * piece:GetMass()
-
-	Debris:AddItem(piece, SCRAP_LIFETIME + math.random() * 1.5)
-	return true
-end
-
-
--- Границы локального выреза для большой прямоугольной детали.
-local function getCutBounds(part, localCenter, radius)
-	local half = part.Size * 0.5
-	local originalMin = -half
-	local originalMax = half
-	local cutMin = Vector3.new(
-		math.max(originalMin.X, localCenter.X - radius),
-		math.max(originalMin.Y, localCenter.Y - radius),
-		math.max(originalMin.Z, localCenter.Z - radius)
+function VoxelDestruction.destroyInRadius(center, radius, _quality, _primaryPart, kind)
+	return VoxelDestruction.Destroy(
+		center,
+		radius,
+		FORCE_BY_KIND[kind] or 45,
+		EXPLOSIVE_KINDS[kind] == true,
+		nil
 	)
-	local cutMax = Vector3.new(
-		math.min(originalMax.X, localCenter.X + radius),
-		math.min(originalMax.Y, localCenter.Y + radius),
-		math.min(originalMax.Z, localCenter.Z + radius)
-	)
-	if cutMin.X >= cutMax.X or cutMin.Y >= cutMax.Y or cutMin.Z >= cutMax.Z then
-		return nil
-	end
-	return cutMin, cutMax
-end
-
-
-local function createRemainingBox(template, minimum, maximum)
-	local size = maximum - minimum
-	if size.X <= 0.01 or size.Y <= 0.01 or size.Z <= 0.01 then
-		return nil
-	end
-
-	local clone = Instance.new("Part")
-	clone.Name = template.Name
-	clone.Shape = Enum.PartType.Block
-	clone.Size = size
-	clone.Color = template.Color
-	clone.Material = template.Material
-	clone.Transparency = template.Transparency
-	clone.Anchored = template.Anchored
-	clone.CanCollide = template.CanCollide
-	clone.CanQuery = template.CanQuery
-	clone.CanTouch = template.CanTouch
-	clone.CastShadow = template.CastShadow
-	clone.CFrame = template.CFrame * CFrame.new((minimum + maximum) / 2)
-	clone.Parent = template.Parent
-	copyDestructibleTag(template, clone)
-	return clone
-end
-
-
--- Локальные осколки большой детали создаются только внутри радиуса удара.
-local function spawnLocalDebris(part, localCenter, center, radius, force, budget)
-	local glass = isGlass(part)
-	local half = part.Size * 0.5
-	local minimum = localCenter - Vector3.new(radius, radius, radius)
-	local maximum = localCenter + Vector3.new(radius, radius, radius)
-	local startX = math.floor(math.max(-half.X, minimum.X))
-	local endX = math.ceil(math.min(half.X, maximum.X))
-	local startY = math.floor(math.max(-half.Y, minimum.Y))
-	local endY = math.ceil(math.min(half.Y, maximum.Y))
-	local startZ = math.floor(math.max(-half.Z, minimum.Z))
-	local endZ = math.ceil(math.min(half.Z, maximum.Z))
-	local created = 0
-
-	for x = startX, endX do
-		for y = startY, endY do
-			for z = startZ, endZ do
-				if budget.Remaining <= 0 then
-					return created
-				end
-				local point = Vector3.new(x, y, z)
-				local inside = math.abs(point.X) <= half.X
-					and math.abs(point.Y) <= half.Y
-					and math.abs(point.Z) <= half.Z
-				local distance = (point - localCenter).Magnitude
-				if inside and distance <= radius + math.random(-0.35, 0.35) then
-					local size = Vector3.new(0.85, 0.85, 0.85)
-					if spawnDebrisPiece(part.CFrame * CFrame.new(point), size, part.Color, part.Material, part.Transparency, center, force, budget, glass) then
-						created += 1
-					end
-				end
-			end
-		end
-	end
-
-	-- Для тонкой детали хотя бы один осколок сохраняет материал и цвет.
-	local centerInside = math.abs(localCenter.X) <= half.X
-		and math.abs(localCenter.Y) <= half.Y
-		and math.abs(localCenter.Z) <= half.Z
-	if created == 0 and centerInside and budget.Remaining > 0 then
-		spawnDebrisPiece(part.CFrame * CFrame.new(localCenter), Vector3.new(0.85, 0.85, 0.85), part.Color, part.Material, part.Transparency, center, force, budget, glass)
-	end
-	return created
-end
-
-
--- Вычитает только локальный куб из большой Block-детали.
-local function carveLargeBlock(part, center, radius, force, budget)
-	local localCenter = part.CFrame:PointToObjectSpace(center)
-	local cutMin, cutMax = getCutBounds(part, localCenter, radius)
-	if not cutMin then
-		return 0
-	end
-
-	spawnLocalDebris(part, localCenter, center, radius, force, budget)
-	local half = part.Size * 0.5
-	local originalMin = -half
-	local originalMax = half
-
-	createRemainingBox(part, Vector3.new(originalMin.X, originalMin.Y, originalMin.Z), Vector3.new(cutMin.X, originalMax.Y, originalMax.Z))
-	createRemainingBox(part, Vector3.new(cutMax.X, originalMin.Y, originalMin.Z), Vector3.new(originalMax.X, originalMax.Y, originalMax.Z))
-	createRemainingBox(part, Vector3.new(cutMin.X, originalMin.Y, originalMin.Z), Vector3.new(cutMax.X, cutMin.Y, originalMax.Z))
-	createRemainingBox(part, Vector3.new(cutMin.X, cutMax.Y, originalMin.Z), Vector3.new(cutMax.X, originalMax.Y, originalMax.Z))
-	createRemainingBox(part, Vector3.new(cutMin.X, cutMin.Y, originalMin.Z), Vector3.new(cutMax.X, cutMax.Y, cutMin.Z))
-	createRemainingBox(part, Vector3.new(cutMin.X, cutMin.Y, cutMax.Z), Vector3.new(cutMax.X, cutMax.Y, originalMax.Z))
-	part:Destroy()
-	return 1
-end
-
-
--- Разбиение детали на воксельную сетку по прикреплённому алгоритму.
--- Уцелевшие клетки сохраняют исходный Anchored и родительскую иерархию.
-local function shatterGridPart(part, blastPos, radius, force, budget)
-	local partSize = part.Size
-	local partCFrame = part.CFrame
-	local partColor = part.Color
-	local partMaterial = part.Material
-	local partTransparency = part.Transparency
-	local parent = part.Parent
-	local anchored = part.Anchored
-	local canCollide = part.CanCollide
-	local canQuery = part.CanQuery
-	local canTouch = part.CanTouch
-	local castShadow = part.CastShadow
-	local glass = isGlass(part)
-	local wasTagged = CollectionService:HasTag(part, "Destructible")
-
-	local divX = math.clamp(math.ceil(partSize.X / MIN_VOXEL_SIZE), 1, 4)
-	local divY = math.clamp(math.ceil(partSize.Y / MIN_VOXEL_SIZE), 1, 4)
-	local divZ = math.clamp(math.ceil(partSize.Z / MIN_VOXEL_SIZE), 1, 4)
-	local cellSize = Vector3.new(partSize.X / divX, partSize.Y / divY, partSize.Z / divZ)
-	local startOffset = Vector3.new(
-		-partSize.X * 0.5 + cellSize.X * 0.5,
-		-partSize.Y * 0.5 + cellSize.Y * 0.5,
-		-partSize.Z * 0.5 + cellSize.Z * 0.5
-	)
-
-	local destroyedCells = {}
-	local survivingCells = {}
-	for x = 0, divX - 1 do
-		for y = 0, divY - 1 do
-			for z = 0, divZ - 1 do
-				local localPosition = startOffset + Vector3.new(x * cellSize.X, y * cellSize.Y, z * cellSize.Z)
-				local worldCFrame = partCFrame * CFrame.new(localPosition)
-				local distance = (worldCFrame.Position - blastPos).Magnitude
-				if distance <= radius + math.random(-0.25, 0.25) then
-					table.insert(destroyedCells, { CFrame = worldCFrame })
-				else
-					table.insert(survivingCells, { CFrame = worldCFrame })
-				end
-			end
-		end
-	end
-
-	if #destroyedCells == 0 then
-		return 0
-	end
-
-	-- Сначала создаём уцелевшие части, затем удаляем исходную деталь.
-	for _, cell in ipairs(survivingCells) do
-		local block = Instance.new("Part")
-		block.Name = part.Name
-		block.Shape = Enum.PartType.Block
-		block.Size = cellSize
-		block.Color = partColor
-		block.Material = partMaterial
-		block.Transparency = partTransparency
-		block.Anchored = anchored
-		block.CanCollide = canCollide
-		block.CanQuery = canQuery
-		block.CanTouch = canTouch
-		block.CastShadow = castShadow
-		block.CFrame = cell.CFrame
-		block.Parent = parent
-		if wasTagged then
-			CollectionService:AddTag(block, "Destructible")
-		end
-	end
-
-	part:Destroy()
-	for _, cell in ipairs(destroyedCells) do
-		if budget.Remaining <= 0 then
-			break
-		end
-		if math.random() < 0.75 then
-			local shardSize = cellSize * (0.72 + math.random() * 0.22)
-			spawnDebrisPiece(cell.CFrame, shardSize, partColor, partMaterial, partTransparency, blastPos, force, budget, glass)
-		end
-	end
-	return #destroyedCells
-end
-
-
-local function shatterPartIntoVoxels(part, blastPos, radius, force, budget)
-	if not canDestroyPart(part) then
-		return 0
-	end
-	local largestDimension = math.max(part.Size.X, part.Size.Y, part.Size.Z)
-	-- Для крупной стены используем точный локальный вырез вместо крупных клеток.
-	if part.Shape == Enum.PartType.Block and largestDimension > math.max(4, radius * 3) then
-		return carveLargeBlock(part, blastPos, radius, force, budget)
-	end
-	return shatterGridPart(part, blastPos, radius, force, budget)
-end
-
-
-local function destroyInternal(position, radius, force, isExplosion, quality, primaryPart)
-	if _G.IsTimeStopped then
-		return 0
-	end
-
-	local effectiveRadius = math.max(0.1, radius or 4)
-	local effectiveForce = force or 45
-	local budget = createBudget(quality)
-	local overlap = OverlapParams.new()
-	overlap.FilterType = Enum.RaycastFilterType.Exclude
-	local ignoredCharacters = {}
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player.Character then
-			table.insert(ignoredCharacters, player.Character)
-		end
-	end
-	overlap.FilterDescendantsInstances = ignoredCharacters
-
-	local partsInBlast = workspace:GetPartBoundsInRadius(position, effectiveRadius, overlap)
-	local processed = {}
-	local totalBroken = 0
-
-	local function process(part)
-		if processed[part] or not canDestroyPart(part) then
-			return
-		end
-		processed[part] = true
-		totalBroken += shatterPartIntoVoxels(part, position, effectiveRadius, effectiveForce, budget)
-	end
-
-	if primaryPart then
-		process(primaryPart)
-	end
-	for _, part in ipairs(partsInBlast) do
-		process(part)
-	end
-
-	-- Ударная волна применяется только к взрывчатым инструментам.
-	if isExplosion then
-		local pushRadius = effectiveRadius * 1.8
-		local nearbyParts = workspace:GetPartBoundsInRadius(position, pushRadius, overlap)
-		for _, part in ipairs(nearbyParts) do
-			if part:IsA("BasePart") and not part.Anchored and canDestroyPart(part) then
-				local difference = part.Position - position
-				if difference.Magnitude > 0.01 then
-					local distance = math.max(1, difference.Magnitude)
-					local factor = math.clamp(1 - distance / pushRadius, 0.15, 1)
-					local direction = (difference.Unit + Vector3.new(0, 0.45, 0)).Unit
-					part:ApplyImpulse(direction * (effectiveForce * 0.8 * factor) * part:GetMass())
-				end
-			end
-		end
-	end
-
-	return totalBroken
-end
-
-
--- Совместимый с прикреплённым модулем публичный метод Destroy.
-function VoxelDestruction.Destroy(position, radius, force, isExplosion, _normal, quality, primaryPart)
-	return destroyInternal(position, radius, force, isExplosion == true, quality, primaryPart)
-end
-
-
--- Адаптер для серверного DestructionEngine: радиус берётся из Shared.Weapons.
-function VoxelDestruction.destroyInRadius(center, radius, quality, primaryPart, kind)
-	local isExplosion = EXPLOSIVE_KINDS[kind] == true
-	local force = FORCE_BY_KIND[kind] or 45
-	return destroyInternal(center, radius, force, isExplosion, quality, primaryPart)
 end
 
 
