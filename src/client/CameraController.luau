@@ -1,0 +1,202 @@
+-- Контроллер камеры "BLOCKS DOWN".
+-- В меню включается плавный облет карты (MouseBehavior.Default).
+-- В игре — вид от первого лица через LockFirstPerson и CameraType.Custom
+-- (без ручного переворота осей), с плавным переходом и скрытым телом персонажа.
+
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local CameraController = {}
+
+local player = nil
+local camera = nil
+local settings = nil
+
+local isInGame = false
+local isTransitioning = false
+
+-- Параметры орбитального облета карты в меню.
+local orbitConnection = nil
+local orbitAngle = 0
+local orbitCenter = Vector3.new(0, 2, 0)
+local orbitRadius = 120
+local orbitHeight = 70
+local orbitSpeed = 0.15
+
+-- Переход к первому лицу и эффекты камеры.
+local cameraTween = nil
+local bobTime = 0
+local shakeTime = 0
+local shakeStrength = 0
+
+
+-- Полная прозрачность или видимость всех частей персонажа.
+local function setCharacterTransparency(character, value)
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			descendant.LocalTransparencyModifier = value
+		end
+	end
+end
+
+local function stopOrbit()
+	if orbitConnection then
+		orbitConnection:Disconnect()
+		orbitConnection = nil
+	end
+end
+
+-- Передача камеры стандартному модулю от первого лица.
+local function attachFirstPersonCamera(character)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	camera.CameraType = Enum.CameraType.Custom
+	camera.CameraSubject = humanoid
+	camera.FieldOfView = settings.Fov
+end
+
+
+function CameraController.initialize(localPlayer, gameSettings)
+	player = localPlayer
+	settings = gameSettings
+	camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Custom
+	camera.FieldOfView = settings.Fov
+	UserInputService.MouseDeltaSensitivity = settings.MouseSensitivity
+
+	if player.Character then
+		setCharacterTransparency(player.Character, 1)
+	end
+	player.CharacterAdded:Connect(function(character)
+		setCharacterTransparency(character, 1)
+		-- После возрождения в игре сразу возвращаем камеру от первого лица.
+		if isInGame and not isTransitioning then
+			attachFirstPersonCamera(character)
+		end
+	end)
+
+	-- Эффекты от первого лица: покачивание при ходьбе и тряска при взрывах.
+	-- Обработчик подключён позже стандартного модуля камеры, поэтому поправки
+	-- применяются поверх его CFrame и не накапливаются между кадрами.
+	RunService.RenderStepped:Connect(function(deltaTime)
+		if not isInGame or isTransitioning then
+			return
+		end
+		local character = player.Character
+		if not character then
+			return
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not humanoid or camera.CameraSubject ~= humanoid then
+			return
+		end
+
+		if settings.WalkBob and humanoid.MoveDirection.Magnitude > 0.1 then
+			bobTime += deltaTime * 9
+			local bobOffset = CFrame.new(
+				math.sin(bobTime * 0.5) * 0.04,
+				math.abs(math.sin(bobTime)) * 0.05,
+				0
+			) * CFrame.fromEulerAngles(0, 0, math.sin(bobTime * 0.5) * 0.01)
+			camera.CFrame *= bobOffset
+		end
+
+		if settings.CameraShake and shakeTime > 0 then
+			shakeTime -= deltaTime
+			local strength = shakeStrength * math.max(shakeTime, 0)
+			local shakeOffset = CFrame.fromEulerAngles(
+				math.sin(shakeTime * 47) * strength * 0.02,
+				math.sin(shakeTime * 53) * strength * 0.02,
+				math.sin(shakeTime * 59) * strength * 0.03
+			)
+			camera.CFrame *= shakeOffset
+		end
+	end)
+end
+
+
+-- Режим меню: курсор свободен, камера плавно облелетает карту по кругу.
+function CameraController.enterOrbit()
+	isInGame = false
+	isTransitioning = false
+	if cameraTween then
+		cameraTween:Cancel()
+		cameraTween = nil
+	end
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	camera.CameraType = Enum.CameraType.Custom
+	-- Отключаем привязку к персонажу, чтобы стандартная камера не спорила с облётом.
+	pcall(function()
+		camera.CameraSubject = nil
+	end)
+	if player.Character then
+		setCharacterTransparency(player.Character, 0)
+	end
+	if orbitConnection then
+		return
+	end
+	orbitConnection = RunService.RenderStepped:Connect(function(deltaTime)
+		orbitAngle += deltaTime * orbitSpeed
+		local position = orbitCenter + Vector3.new(
+			math.cos(orbitAngle) * orbitRadius,
+			orbitHeight,
+			math.sin(orbitAngle) * orbitRadius
+		)
+		camera.CFrame = CFrame.lookAt(position, orbitCenter)
+	end)
+end
+
+
+-- Режим игры: плавный переход камеры к голове и вид от первого лица.
+function CameraController.enterFirstPerson()
+	if isInGame then
+		return
+	end
+	isInGame = true
+	stopOrbit()
+	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+
+	local character = player.Character
+	if not character then
+		player:LoadCharacter()
+		character = player.CharacterAdded:Wait()
+	end
+	setCharacterTransparency(character, 1)
+
+	-- Плавный переход (Lerp) камеры из орбиты к голове персонажа.
+	local head = character:WaitForChild("Head")
+	isTransitioning = true
+	cameraTween = TweenService:Create(camera, TweenInfo.new(0.6, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+		CFrame = head.CFrame,
+	})
+	cameraTween.Completed:Connect(function()
+		cameraTween = nil
+		isTransitioning = false
+		if isInGame then
+			attachFirstPersonCamera(character)
+		end
+	end)
+	cameraTween:Play()
+end
+
+
+-- Включает тряску камеры (вызывается игровыми системами при взрывах и ударах).
+function CameraController.addShake(strength, duration)
+	shakeStrength = strength
+	shakeTime = duration
+end
+
+
+-- Применяет текущий угол обзора из настроек.
+function CameraController.applyFov()
+	if camera and settings then
+		camera.FieldOfView = settings.Fov
+	end
+end
+
+
+return CameraController
