@@ -205,26 +205,11 @@ local function spawnExplosionEffect(position, radius)
 	end)
 
 	-- Густой тёмный дым и искры образуют облачный взрыв.
-	spawnParticleBurst(position, Color3.fromRGB(45, 45, 48), 2.0, 55, 5, 0)
-	spawnParticleBurst(position, Color3.fromRGB(245, 175, 25), 0.3, 35, 9, 1)
+	spawnParticleBurst(position, Color3.fromRGB(45, 45, 48), 2.0, 55, math.max(3, radius * 0.6), 0)
+	spawnParticleBurst(position, Color3.fromRGB(245, 175, 25), 0.35, 45, math.max(8, radius * 2), 1)
 
-	local success = pcall(function()
-		local explosion = Instance.new("Explosion")
-		explosion.Position = position
-		explosion.BlastRadius = radius
-		explosion.BlastPressure = radius * 1.5
-		explosion.DestroyJointRadiusPercent = 0
-		explosion.Parent = workspace
-		task.delay(1, function()
-			if explosion.Parent then
-				explosion:Destroy()
-			end
-		end)
-	end)
-	if not success then
-		-- Эффект не должен мешать серверной деструкции на старых версиях Studio.
-		return
-	end
+	-- Физическую волну выполняет VoxelDestruction без стандартного Explosion,
+	-- чтобы взрыв не задевал персонажей, Basalt и защищённые объекты напрямую.
 end
 
 
@@ -239,7 +224,7 @@ local EXPLOSIVE_KINDS = {
 local function destroyAt(position, radius, quality, primaryPart, kind)
 	local destruction = getVoxelDestruction()
 	if destruction then
-		destruction.destroyInRadius(position, radius, quality, primaryPart)
+		destruction.destroyInRadius(position, radius, quality, primaryPart, kind)
 	end
 	if EXPLOSIVE_KINDS[kind] then
 		spawnExplosionEffect(position, radius)
@@ -347,8 +332,15 @@ local function throwExplosive(origin, direction, hit, definition, quality)
 end
 
 
-local function launchRocket(player, origin, direction, quality)
+local function launchRocket(player, origin, direction, targetPosition, quality)
 	local character = player.Character
+	local target = targetPosition or (origin + direction * 100)
+	local flightDirection = target - origin
+	if flightDirection.Magnitude < 0.1 then
+		flightDirection = direction
+	end
+	flightDirection = flightDirection.Unit
+
 	local rocket = Instance.new("Part")
 	rocket.Name = "RPG Rocket"
 	rocket.Shape = Enum.PartType.Cylinder
@@ -359,12 +351,12 @@ local function launchRocket(player, origin, direction, quality)
 	rocket.CanCollide = false
 	rocket.CanQuery = false
 	rocket.CanTouch = false
-	rocket.CFrame = CFrame.lookAt(origin + direction * 2, origin + direction * 3)
+	rocket.CFrame = CFrame.lookAt(origin + flightDirection * 2, origin + flightDirection * 3)
 		* CFrame.Angles(math.pi / 2, 0, 0)
 	rocket.Parent = workspace
-	rocket.AssemblyLinearVelocity = direction * 45
+	rocket.AssemblyLinearVelocity = flightDirection * 45
 
-	-- Компенсация гравитации удерживает ракету на линии прицела, без падения под ноги.
+	-- Компенсация гравитации удерживает ракету на линии прицела.
 	local gravityCompensation = Instance.new("BodyForce")
 	gravityCompensation.Force = Vector3.new(0, rocket:GetMass() * workspace.Gravity, 0)
 	gravityCompensation.Parent = rocket
@@ -382,15 +374,25 @@ local function launchRocket(player, origin, direction, quality)
 			if not rocket.Parent then
 				return
 			end
-			-- Дополнительно фиксируем скорость, чтобы физика не отклоняла полёт.
-			rocket.AssemblyLinearVelocity = direction * 45
+
+			-- Каждый шаг направлен точно к выбранной точке прицела.
+			local toTarget = target - rocket.Position
+			local distance = toTarget.Magnitude
+			if distance <= 2 then
+				rocket:Destroy()
+				destroyAt(target, 8, quality, nil, "Rocket")
+				return
+			end
+			local stepDirection = toTarget.Unit
+			rocket.AssemblyLinearVelocity = stepDirection * 45
 			if step % 3 == 0 then
 				spawnSmoke(rocket.Position)
 			end
+
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
 			params.FilterDescendantsInstances = { character, rocket }
-			local hit = workspace:Raycast(rocket.Position, direction * 2, params)
+			local hit = workspace:Raycast(rocket.Position, stepDirection * math.min(2, distance), params)
 			if hit and hit.Instance ~= rocket then
 				local position = hit.Position
 				rocket:Destroy()
@@ -510,7 +512,7 @@ local function onAction(player, action)
 		end
 		return
 	elseif kind == "Rocket" then
-		launchRocket(player, origin, direction, quality)
+		launchRocket(player, origin, direction, hitPosition, quality)
 		return
 	elseif kind == "Dynamite" or kind == "Firecracker" then
 		throwExplosive(origin, direction, hit, definition, quality)
