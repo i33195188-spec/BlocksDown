@@ -230,12 +230,13 @@ function AchievementsWindow.create(parent, onClose)
 				Position = UDim2.new(1, 20, 0, 72 + (slot - 1) * 62),
 				BackgroundTransparency = 1,
 			}):Play()
-			task.delay(0.22)
-			if notification.Parent then
-				notification:Destroy()
-			end
-			toastSlots[slot] = nil
-			if processToastQueue then processToastQueue() end
+			task.delay(0.22, function()
+				if notification.Parent then
+					notification:Destroy()
+				end
+				toastSlots[slot] = nil
+				if processToastQueue then processToastQueue() end
+			end)
 		end)
 	end
 

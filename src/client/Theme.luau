@@ -34,7 +34,7 @@ Theme.WindowTransparency = 0.15
 -- ID из официальных туториалов Roblox по Sound/Tool audio.
 Theme.SoundIds = {
 	Hover = "rbxassetid://282906960",
-	Click = "rbxassetid://130113322",
+	Click = "rbxassetid://6895079853",
 	Error = "rbxassetid://9120386436",
 }
 
@@ -162,8 +162,8 @@ function Theme.playUiSound(name, volume)
 		end
 		uiSounds[name] = sound
 	end
-	sound.Volume = volume or (name == "Hover" and 0.12 or 0.22)
-	sound.PlaybackSpeed = name == "Error" and 0.65 or 1
+	sound.Volume = volume or (name == "Click" and 0.5 or (name == "Hover" and 0.12 or 0.22))
+	sound.PlaybackSpeed = name == "Error" and 0.65 or (name == "Click" and 1.1 or 1)
 	pcall(function()
 		sound:Stop()
 		sound.TimePosition = 0

@@ -352,6 +352,33 @@ Players.PlayerAdded:Connect(function(plr)
 	plr.CharacterAdded:Connect(setupPlayerCollision)
 end)
 
+local function playSoundWhenLoaded(sound)
+	if sound.IsLoaded then
+		pcall(function()
+			sound:Play()
+		end)
+		return
+	end
+
+	local connection = nil
+	connection = sound.Loaded:Connect(function()
+		if connection then
+			connection:Disconnect()
+		end
+		if sound.Parent and sound.IsLoaded then
+			pcall(function()
+				sound:Play()
+			end)
+		end
+	end)
+	task.delay(3, function()
+		if connection then
+			connection:Disconnect()
+		end
+	end)
+end
+
+
 local function spawnImpactFX(position: Vector3, color: Color3, scale: number, isExplosion: boolean, isGlass: boolean)
 	local att = Instance.new("Attachment")
 	att.WorldPosition = position
@@ -408,12 +435,12 @@ local function spawnImpactFX(position: Vector3, color: Color3, scale: number, is
 	end
 
 	local snd = Instance.new("Sound")
-	snd.SoundId = isExplosion and "rbxassetid://5801257793" or (isGlass and "rbxassetid://9114122625" or "rbxassetid://9114221580")
+	snd.SoundId = isExplosion and "rbxassetid://5801257793" or "rbxassetid://421058925"
 	snd.Volume = math.max(0.3, math.min(0.85, 0.45 * scale))
 	snd.PlaybackSpeed = isGlass and (1.42 + math.random() * 0.2) or (0.88 + math.random() * 0.22)
 	snd.RollOffMaxDistance = isExplosion and 160 or 85
 	snd.Parent = att
-	snd:Play()
+	playSoundWhenLoaded(snd)
 
 	Debris:AddItem(att, 1.5)
 end
@@ -590,7 +617,7 @@ local function spawnGlassEdgeTeeth(glassPart: BasePart, hitPos: Vector3, holeRad
 			local inwardWorld = (cf.Rotation * (-radial)).Unit
 			local widthWorld = normalWorld:Cross(inwardWorld).Unit
 			-- Локальная -Z направлена острием к центру пробоины.
-			tooth.CFrame = CFrame.fromMatrix(worldPosition, normalWorld, widthWorld, -inwardWorld)
+			tooth.CFrame = CFrame.fromMatrix(worldPosition.Position, normalWorld, widthWorld, -inwardWorld)
 			tooth.Anchored = glassPart.Anchored
 			tooth.CanCollide = true
 			tooth.CanTouch = not glassPart.Anchored

@@ -30,7 +30,6 @@ local function framePreviewModel(model, camera)
 	local cameraOffset = Vector3.new(maxSize * 0.8, maxSize * 0.7, maxSize * 0.8)
 	camera.CFrame = CFrame.lookAt(cf.Position + cameraOffset, cf.Position)
 	camera.FieldOfView = 60
-	camera.FarClipDistance = math.max(1000, cameraOffset.Magnitude * 3)
 end
 
 
