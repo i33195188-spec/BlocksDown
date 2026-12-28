@@ -12,7 +12,7 @@ function GameHud.create(player)
 	screenGui.Name = "BlocksDownGameHud"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 110
+	screenGui.DisplayOrder = 10
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 

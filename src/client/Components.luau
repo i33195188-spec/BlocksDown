@@ -137,7 +137,7 @@ function Components.createToggle(startValue, onValueChanged)
 
 	local function render()
 		button.Text = value and "ВКЛ" or "ВЫКЛ"
-		button.BackgroundColor3 = value and Theme.Colors.Accent or Theme.Colors.GraphiteLight
+		button.BackgroundColor3 = value and Theme.Colors.Accent or Color3.fromRGB(30, 35, 42)
 		button.TextColor3 = value and Theme.Colors.Graphite or Theme.Colors.Text
 	end
 	render()
@@ -184,7 +184,7 @@ function Components.createSegmented(options, startIndex, onSelect)
 	render = function()
 		for index, button in ipairs(buttons) do
 			local isSelected = index == selectedIndex
-			button.BackgroundColor3 = isSelected and Theme.Colors.Accent or Theme.Colors.GraphiteLight
+			button.BackgroundColor3 = isSelected and Theme.Colors.Accent or Color3.fromRGB(30, 35, 42)
 			button.TextColor3 = isSelected and Theme.Colors.Graphite or Theme.Colors.Text
 		end
 	end

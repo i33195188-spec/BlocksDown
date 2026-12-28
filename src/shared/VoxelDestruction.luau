@@ -19,7 +19,8 @@ local MIN_REMAINING_SIZE = 0.2
 local MAX_GRID_CELLS = 180
 local MAX_ACTIVE_CHUNKS = 450
 local MAX_GLASS_SHARDS = 400
-local GLASS_SHARDS_PER_HIT = 5
+local GLASS_SHARDS_MIN_PER_HIT = 12
+local GLASS_SHARDS_MAX_PER_HIT = 18
 
 local MATERIAL_PHYSICS: { [Enum.Material]: PhysicalProperties } = {
 	[Enum.Material.Wood] = PhysicalProperties.new(0.65, 0.60, 0.15, 1.0, 0.5),
@@ -484,21 +485,21 @@ local function isGlassPart(part: BasePart): boolean
 	return part.Material == Enum.Material.Glass or part.Transparency > 0.2
 end
 
-local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?, shardBudget: number?)
+local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?)
 	local outNormal = (surfaceNormal and surfaceNormal.Magnitude > 0.1) and surfaceNormal.Unit or findOpenAirDirection(hitPos)
 	local size = glassPart.Size
 	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
 	local glassAnchor = glassPart:GetClosestPointOnSurface(hitPos)
-	-- Ровно пять крупных осколков вместо десятков мелких частиц.
-	local count = math.max(0, math.min(GLASS_SHARDS_PER_HIT, shardBudget or GLASS_SHARDS_PER_HIT))
+	-- Каждый удар стекла даёт от 12 до 18 осколков разного размера.
+	local count = math.random(GLASS_SHARDS_MIN_PER_HIT, GLASS_SHARDS_MAX_PER_HIT)
 
 	for _ = 1, count do
 		local tri = Instance.new("WedgePart")
 		tri.Name = "GlassShard"
 		tri:SetAttribute("IsDebrisShard", true)
 
-		local triA = 0.45 + math.random() * 0.55
-		local triB = 0.45 + math.random() * 0.55
+		local triA = 0.3 + math.random() * 0.7
+		local triB = 0.3 + math.random() * 0.7
 		tri.Size = Vector3.new(exactThickness, triA, triB)
 
 		local rndOffset = Vector3.new(
@@ -510,7 +511,7 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		tri.CFrame = CFrame.new(glassAnchor + outNormal * (exactThickness * 0.5 + 0.28) * sideSign + rndOffset) * CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28)
 		tri.Color = glassPart.Color
 		tri.Material = Enum.Material.Glass
-		tri.Transparency = math.max(0.28, math.min(0.58, glassPart.Transparency))
+		tri.Transparency = glassPart.Transparency
 		tri.Reflectance = 0.38
 		tri.CanCollide = true
 		tri.CanTouch = false
@@ -603,7 +604,7 @@ local function isWedgeShape(part: BasePart): boolean
 	return false
 end
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, shardBudget: number?): number
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?): number
 	if isProtectedWorldObject(part) then
 		return 0
 	end
@@ -760,13 +761,11 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 					local dist = Vector3.new(diff.X, diff.Y * 0.92, diff.Z).Magnitude
 					local rLimit = effectiveRadius
 					local skipBoundary = false
-					if not isGlass then
-						local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
-						local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
-						local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
-						rLimit = jaggedRadius + edgeNoise * edgeFactor
-						skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
-					end
+					local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
+					local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
+					local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
+					rLimit = jaggedRadius + edgeNoise * edgeFactor
+					skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
 					local broken = not skipBoundary and dist <= rLimit
 					solid[ix][iy][iz] = not broken
 					visited[ix][iy][iz] = broken
@@ -832,7 +831,7 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 
 	local spawned = 0
 	if isGlass then
-		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, shardBudget)
+		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal)
 	else
 		spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget)
 	end
@@ -1029,19 +1028,13 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	if #hitParts == 0 then return 0 end
 
 	local totalScrapBudget = blast and 26 or 10
-	local glassShardsRemaining = GLASS_SHARDS_PER_HIT
 	local hasGlassHit = false
 
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
 			if isGlassPart(part) then
 				hasGlassHit = true
-				if glassShardsRemaining > 0 then
-					local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining) or 0
-					glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
-				else
-					part:Destroy()
-				end
+				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0)
 			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 then
 				part:Destroy()
 			else

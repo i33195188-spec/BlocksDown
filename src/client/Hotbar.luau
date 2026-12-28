@@ -23,15 +23,13 @@ function Hotbar.create(playerGui, onSelect)
 	pcall(function()
 		screenGui.IgnoreGuiInset = true
 	end)
-	pcall(function()
-		screenGui.DisplayOrder = 90
-	end)
+	screenGui.DisplayOrder = 10
 	screenGui.Parent = playerGui
 
 	local hotbar = Instance.new("Frame")
 	hotbar.Name = "Hotbar"
-	hotbar.BackgroundColor3 = Theme.Colors.Graphite
-	hotbar.BackgroundTransparency = 0.25
+	hotbar.BackgroundColor3 = Color3.fromRGB(30, 35, 42)
+	hotbar.BackgroundTransparency = 0.1
 	hotbar.BorderSizePixel = 0
 	hotbar.Position = UDim2.new(0.5, -hotbarWidth / 2, 1, -102)
 	hotbar.Size = UDim2.fromOffset(hotbarWidth, SLOT_HEIGHT + 20)
@@ -66,7 +64,7 @@ function Hotbar.create(playerGui, onSelect)
 			end
 			slotTweens[slotIndex] = TweenService:Create(slot, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Size = isActive and UDim2.fromOffset(SLOT_WIDTH + 4, SLOT_HEIGHT + 4) or UDim2.fromOffset(SLOT_WIDTH, SLOT_HEIGHT),
-				BackgroundTransparency = isActive and 0 or 0.25,
+				BackgroundTransparency = isActive and 0 or 0.1,
 			})
 			slotTweens[slotIndex]:Play()
 			strokes[slotIndex].Color = isActive and Theme.Colors.Accent or Theme.Colors.GraphiteLight
@@ -80,11 +78,12 @@ function Hotbar.create(playerGui, onSelect)
 	for index, definition in ipairs(weapons) do
 		local slot = Instance.new("TextButton")
 		slot.Name = "Slot" .. index
-		slot.BackgroundColor3 = Theme.Colors.Graphite
-		slot.BackgroundTransparency = 0.25
+		slot.BackgroundColor3 = Color3.fromRGB(30, 35, 42)
+		slot.BackgroundTransparency = 0.1
 		slot.BorderSizePixel = 0
 		slot.AutoButtonColor = false
 		slot.Text = ""
+		slot.TextTransparency = 0
 		slot.Size = UDim2.fromOffset(SLOT_WIDTH, SLOT_HEIGHT)
 		Theme.addCorner(slot, 6)
 		strokes[index] = Theme.addStroke(slot, Theme.Colors.GraphiteLight, 0.65, 1)

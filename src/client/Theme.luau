@@ -179,6 +179,7 @@ function Theme.createLabel(text, textSize, color, font)
 	label.Font = font
 	label.Text = text
 	label.TextColor3 = color
+	label.TextTransparency = 0
 	label.TextSize = textSize
 	label.TextWrapped = false
 	label.TextXAlignment = Enum.TextXAlignment.Left
@@ -260,20 +261,21 @@ end
 -- при клике слегка сжимается. Размеры задаются в пикселях (UDim2.fromOffset).
 function Theme.createButton(text, size, textSize, onClick)
 	local button = Instance.new("TextButton")
-	button.BackgroundColor3 = Theme.Colors.Graphite
-	button.BackgroundTransparency = Theme.WindowTransparency
+	button.BackgroundColor3 = Color3.fromRGB(30, 35, 42)
+	button.BackgroundTransparency = 0.1
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Font = Theme.Fonts.Bold
 	button.Text = text
 	button.TextColor3 = Theme.Colors.Text
+	button.TextTransparency = 0
 	button.TextSize = textSize
 	button.Size = size
 	button.ZIndex = 12
 	Theme.addCorner(button, Theme.CornerRadius)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
-	Theme.addPanelGradient(button, Color3.fromRGB(38, 44, 52), Theme.Colors.Graphite, 90)
+	Theme.addPanelGradient(button, Color3.fromRGB(30, 35, 42), Color3.fromRGB(48, 55, 65), 90)
 
 	local sizeConstraint = Instance.new("UITextSizeConstraint")
 	sizeConstraint.MaxTextSize = textSize
@@ -305,7 +307,7 @@ function Theme.createButton(text, size, textSize, onClick)
 	button.MouseLeave:Connect(function()
 		isHovered = false
 		tweenSize(baseSize)
-		TweenService:Create(button, buttonTweenInfo, { BackgroundTransparency = Theme.WindowTransparency }):Play()
+		TweenService:Create(button, buttonTweenInfo, { BackgroundTransparency = 0.1 }):Play()
 		TweenService:Create(stroke, buttonTweenInfo, { Color = Theme.Colors.GraphiteLight, Transparency = 0.7 }):Play()
 	end)
 	button.MouseButton1Down:Connect(function()
@@ -338,8 +340,8 @@ local function shakeLockedButton(button, stroke)
 			return
 		end
 		TweenService:Create(button, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			BackgroundColor3 = Theme.Colors.Graphite,
-			BackgroundTransparency = 0.35,
+			BackgroundColor3 = Color3.fromRGB(30, 35, 42),
+			BackgroundTransparency = 0.1,
 		}):Play()
 		TweenService:Create(stroke, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Color = Theme.Colors.GraphiteLight,
@@ -363,17 +365,18 @@ end
 -- описание, тактическая стрелка и звуки взаимодействия.
 function Theme.createMenuButton(title, description, size, onClick, locked)
 	local button = Instance.new("TextButton")
-	button.BackgroundColor3 = Theme.Colors.Graphite
-	button.BackgroundTransparency = 0.12
+	button.BackgroundColor3 = Color3.fromRGB(30, 35, 42)
+	button.BackgroundTransparency = 0.1
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Text = ""
+	button.TextTransparency = 0
 	button.Size = size
 	button.ZIndex = 12
 	Theme.addCorner(button, 10)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
-	Theme.addPanelGradient(button, Color3.fromRGB(30, 36, 44), Theme.Colors.Graphite, 90)
+	Theme.addPanelGradient(button, Color3.fromRGB(30, 35, 42), Color3.fromRGB(48, 55, 65), 90)
 
 	local indicator = Instance.new("Frame")
 	indicator.BackgroundColor3 = Theme.Colors.GraphiteLight
@@ -410,7 +413,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 
 	if locked then
 		-- Кнопка остаётся Active, чтобы при клике показать ошибку и вибрацию.
-		button.BackgroundTransparency = 0.35
+		button.BackgroundTransparency = 0.1
 		titleLabel.Text = "🔒 " .. title
 		titleLabel.TextColor3 = Theme.Colors.TextMuted
 		descriptionLabel.Text = "ЗАКРЫТО ДО СЛЕДУЮЩЕГО ОБНОВЛЕНИЯ"
@@ -444,7 +447,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 		end
 		sizeTween = replaceTween(sizeTween, button, {
 			Size = targetSize,
-			BackgroundTransparency = isHovered and 0 or 0.12,
+			BackgroundTransparency = isHovered and 0 or 0.1,
 		})
 	end
 
@@ -566,11 +569,13 @@ function Theme.createWindow(title, size, position, onClose)
 	divider.Parent = window
 
 	local closeButton = Instance.new("TextButton")
-	closeButton.BackgroundTransparency = 1
+	closeButton.BackgroundColor3 = Color3.fromRGB(30, 35, 42)
+	closeButton.BackgroundTransparency = 0.1
 	closeButton.AutoButtonColor = false
 	closeButton.Font = Theme.Fonts.Bold
 	closeButton.Text = "×"
 	closeButton.TextColor3 = Theme.Colors.TextMuted
+	closeButton.TextTransparency = 0
 	closeButton.TextSize = 22
 	closeButton.Size = UDim2.fromOffset(36, 36)
 	closeButton.Position = UDim2.fromOffset(size.X.Offset - 52, 14)

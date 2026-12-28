@@ -58,6 +58,10 @@ end
 
 -- Создаёт полноэкранный атмосферный слой и возвращает его контейнер.
 function Atmosphere.create(parent)
+	if parent:IsA("ScreenGui") then
+		parent.DisplayOrder = 1
+	end
+
 	local root = Instance.new("Frame")
 	root.Name = "Atmosphere"
 	root.BackgroundTransparency = 1

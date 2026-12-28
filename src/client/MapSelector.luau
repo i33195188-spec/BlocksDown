@@ -164,6 +164,7 @@ function MapSelector.create(dependencies)
 		if thumbnail then
 			local image = Instance.new("ImageLabel")
 			image.BackgroundTransparency = 1
+			image.ImageTransparency = 0
 			image.Size = UDim2.fromScale(1, 1)
 			image.Image = thumbnail
 			image.Parent = container

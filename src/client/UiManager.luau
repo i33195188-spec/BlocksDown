@@ -21,16 +21,26 @@ function UiManager.create(dependencies)
 	local hud = dependencies.hud
 	local movement = dependencies.movement
 
-	-- Каждое окно создаётся заново в одном высоком слое интерфейса.
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	-- Затемнение и сканлайны живут в отдельном нижнем слое, а не поверх кнопок.
+	local atmosphereScreenGui = Instance.new("ScreenGui")
+	atmosphereScreenGui.Name = "BlocksDownAtmosphere"
+	atmosphereScreenGui.ResetOnSpawn = false
+	atmosphereScreenGui.IgnoreGuiInset = true
+	atmosphereScreenGui.DisplayOrder = 1
+	atmosphereScreenGui.Parent = playerGui
+
+	-- Меню, окна и HUD используют один верхний DisplayOrder.
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BlocksDownInterface"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 100
+	screenGui.DisplayOrder = 10
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screenGui.Parent = player:WaitForChild("PlayerGui")
+	screenGui.Parent = playerGui
 
-	local atmosphere = Atmosphere.create(screenGui)
+	local atmosphere = Atmosphere.create(atmosphereScreenGui)
 	local isInGame = false
 	local returnToMainMenu = nil
 
@@ -82,33 +92,34 @@ function UiManager.create(dependencies)
 	badge.Size = UDim2.fromOffset(420, 28)
 	badge.Parent = menuContent
 
-	local titleRow = Instance.new("Frame")
-	titleRow.Name = "TitleRow"
-	titleRow.ZIndex = 10
-	titleRow.BackgroundTransparency = 1
-	titleRow.Position = UDim2.fromOffset(0, 44)
-	titleRow.Size = UDim2.fromOffset(420, 76)
-	titleRow.Parent = menuContent
+	local titleFrame = Instance.new("Frame")
+	titleFrame.Name = "TitleFrame"
+	titleFrame.ClipsDescendants = true
+	titleFrame.ZIndex = 10
+	titleFrame.BackgroundTransparency = 1
+	titleFrame.Position = UDim2.fromOffset(0, 44)
+	titleFrame.Size = UDim2.fromOffset(420, 76)
+	titleFrame.Parent = menuContent
 
 	local blocksTitle = Theme.createLabel("BLOCKS", 48, Theme.Colors.Text, Theme.Fonts.Black)
 	blocksTitle.AutomaticSize = Enum.AutomaticSize.None
 	blocksTitle.Position = UDim2.fromOffset(0, 0)
 	blocksTitle.Size = UDim2.fromOffset(235, 76)
 	Theme.addTitleShadow(blocksTitle)
-	blocksTitle.Parent = titleRow
+	blocksTitle.Parent = titleFrame
 
 	local downTitle = Theme.createLabel("DOWN", 48, Theme.Colors.Accent, Theme.Fonts.Black)
 	downTitle.AutomaticSize = Enum.AutomaticSize.None
 	downTitle.Position = UDim2.fromOffset(235, 0)
 	downTitle.Size = UDim2.fromOffset(185, 76)
 	Theme.addTitleShadow(downTitle)
-	downTitle.Parent = titleRow
+	downTitle.Parent = titleFrame
 
 	local titleDivider = Theme.createGradientDivider(420)
 	titleDivider.Position = UDim2.fromOffset(0, 130)
 	titleDivider.Parent = menuContent
 
-	local menuShowcase = MenuShowcase.create(menuContent, mainMenu)
+	local menuShowcase = MenuShowcase.create(menuContent, mainMenu, titleFrame)
 
 	local menuButtons = Instance.new("Frame")
 	menuButtons.Name = "MenuButtons"

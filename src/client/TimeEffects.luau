@@ -36,7 +36,7 @@ function TimeEffects.create(playerGui)
 	pcall(function()
 		screenGui.IgnoreGuiInset = true
 	end)
-	screenGui.DisplayOrder = 95
+	screenGui.DisplayOrder = 10
 	screenGui.Parent = playerGui
 
 	local root = Instance.new("Frame")
