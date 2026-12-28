@@ -15,8 +15,10 @@ local STRUCTURE_GROUP = "Structures"
 local PLAYER_GROUP = "Players"
 
 local VOXEL_SIZE = 1.0
+local GLASS_VOXEL_SIZE = 0.5
 local MIN_REMAINING_SIZE = 0.2
 local MAX_GRID_CELLS = 180
+local MAX_GLASS_GRID_CELLS = 720
 local MAX_ACTIVE_CHUNKS = 450
 local MAX_GLASS_SHARDS = 40
 local GLASS_SHARDS_MIN_PER_HIT = 12
@@ -676,7 +678,7 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 	local localHit = cf:PointToObjectSpace(hitPos)
 	local isWedge = not isGlass and isWedgeShape(part)
 	local wasAnchored = part.Anchored
-	local cellStep = VOXEL_SIZE
+	local cellStep = isGlass and GLASS_VOXEL_SIZE or VOXEL_SIZE
 	local voxX = math.min(cellStep, size.X)
 	local voxY = math.min(cellStep, size.Y)
 	local voxZ = math.min(cellStep, size.Z)
@@ -783,7 +785,8 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 	local nx = math.max(1, math.round(spanX / math.max(0.2, voxX)))
 	local ny = math.max(1, math.round(spanY / math.max(0.2, voxY)))
 	local nz = math.max(1, math.round(spanZ / math.max(0.2, voxZ)))
-	while nx * ny * nz > MAX_GRID_CELLS do
+	local maxGridCells = isGlass and MAX_GLASS_GRID_CELLS or MAX_GRID_CELLS
+	while nx * ny * nz > maxGridCells do
 		if nx >= ny and nx >= nz and nx > 1 then
 			nx = math.max(1, math.floor(nx * 0.75))
 		elseif ny >= nx and ny >= nz and ny > 1 then
@@ -822,7 +825,8 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 					local skipBoundary = false
 					local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
 					local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
-					local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
+					local jaggedRadius = isGlass and effectiveRadius * (0.55 + math.random() * 0.8)
+						or effectiveRadius * (0.65 + math.random() * 0.65)
 					rLimit = jaggedRadius + edgeNoise * edgeFactor
 					skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
 					local broken = not skipBoundary and dist <= rLimit

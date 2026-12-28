@@ -82,27 +82,24 @@ function Hotbar.create(playerGui, onSelect)
 		slot.BackgroundTransparency = 0.1
 		slot.BorderSizePixel = 0
 		slot.AutoButtonColor = false
-		slot.Text = ""
+		slot.Text = string.format("%d. %s", index, definition.Name)
 		slot.TextTransparency = 0
+		slot.TextScaled = true
+		slot.TextWrapped = false
+		slot.TextSize = 9
+		slot.TextColor3 = Theme.Colors.Text
+		slot.Font = Theme.Fonts.Medium
+		slot.TextXAlignment = Enum.TextXAlignment.Center
+		slot.TextYAlignment = Enum.TextYAlignment.Center
 		slot.Size = UDim2.fromOffset(SLOT_WIDTH, SLOT_HEIGHT)
 		Theme.addCorner(slot, 6)
 		strokes[index] = Theme.addStroke(slot, Theme.Colors.GraphiteLight, 0.65, 1)
 		slot.Parent = hotbar
 		slots[index] = slot
 
-		local numberLabel = Theme.createLabel(tostring(index), 12, Theme.Colors.Accent, Theme.Fonts.Bold)
-		numberLabel.AutomaticSize = Enum.AutomaticSize.None
-		numberLabel.Position = UDim2.fromOffset(5, 3)
-		numberLabel.Size = UDim2.fromOffset(22, 16)
-		numberLabel.Parent = slot
-
-		local nameLabel = Theme.createWrappedLabel(definition.Name, 9, Theme.Colors.TextMuted, SLOT_WIDTH - 4, 25)
-		nameLabel.Position = UDim2.fromOffset(2, 38)
-		nameLabel.TextWrapped = false
-		nameLabel.TextScaled = true
-		nameLabel.TextXAlignment = Enum.TextXAlignment.Center
-		nameLabel.TextYAlignment = Enum.TextYAlignment.Bottom
-		nameLabel.Parent = slot
+		local textSizeConstraint = Instance.new("UITextSizeConstraint")
+		textSizeConstraint.MaxTextSize = 9
+		textSizeConstraint.Parent = slot
 
 		slot.Activated:Connect(function()
 			select(index, true)

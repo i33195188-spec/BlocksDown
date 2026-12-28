@@ -22,7 +22,6 @@ function MovementController.create(dependencies)
 	local timeRemote = nil
 	local eventsConnected = false
 	local enabled = false
-	local cursorLocked = true
 	local sprintHeld = false
 	local crouchHeld = false
 	local jetpackHeld = false
@@ -203,13 +202,10 @@ function MovementController.create(dependencies)
 	end
 
 	local function setCursorFree(free)
-		cursorLocked = not free
+		free = free == true
+		_G.isCursorUnlocked = free
 		UserInputService.MouseBehavior = free and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = free
-	end
-
-	local function toggleCursor()
-		setCursorFree(cursorLocked)
 	end
 
 	local function connectEvents()
@@ -270,10 +266,6 @@ function MovementController.create(dependencies)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if input.KeyCode == Enum.KeyCode.Tab then
-			toggleCursor()
-			return
-		end
 		if not enabled then
 			return
 		end

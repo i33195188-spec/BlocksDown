@@ -4,10 +4,13 @@
 -- (без ручного переворота осей), с плавным переходом и скрытым телом персонажа.
 
 local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local CameraController = {}
+
+_G.isCursorUnlocked = false
 
 local player = nil
 local camera = nil
@@ -58,11 +61,27 @@ local function attachFirstPersonCamera(character)
 	if not humanoid then
 		return
 	end
-	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	player.CameraMode = _G.isCursorUnlocked and Enum.CameraMode.Classic or Enum.CameraMode.LockFirstPerson
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = humanoid
 	camera.FieldOfView = settings.Fov + (sprintActive and 6 or 0)
 	smoothedCameraCFrame = nil
+end
+
+
+local function applyCursorMode()
+	if not player or not isInGame then
+		return
+	end
+	if _G.isCursorUnlocked then
+		player.CameraMode = Enum.CameraMode.Classic
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	else
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	end
 end
 
 
@@ -73,6 +92,18 @@ function CameraController.initialize(localPlayer, gameSettings)
 	camera.CameraType = Enum.CameraType.Custom
 	camera.FieldOfView = settings.Fov
 	UserInputService.MouseDeltaSensitivity = settings.MouseSensitivity
+
+	pcall(function()
+		ContextActionService:UnbindAction("BlocksDownToggleCursor")
+	end)
+	ContextActionService:BindActionAtPriority("BlocksDownToggleCursor", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			_G.isCursorUnlocked = not _G.isCursorUnlocked
+			applyCursorMode()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value + 500, Enum.KeyCode.Tab, Enum.KeyCode.LeftAlt)
+	RunService.RenderStepped:Connect(applyCursorMode)
 
 	if player.Character then
 		setCharacterTransparency(player.Character, 1)
@@ -163,6 +194,7 @@ function CameraController.enterOrbit()
 		cameraTween = nil
 	end
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	UserInputService.MouseIconEnabled = true
 	camera.CameraType = Enum.CameraType.Custom
 	-- Отключаем привязку к персонажу, чтобы стандартная камера не спорила с облётом.
 	pcall(function()
@@ -198,8 +230,10 @@ function CameraController.enterFirstPerson()
 		return false
 	end
 	isInGame = true
+	_G.isCursorUnlocked = false
 	stopOrbit()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	UserInputService.MouseIconEnabled = false
 	setCharacterTransparency(character, 1)
 
 	-- Плавный переход (Lerp) камеры из орбиты к голове персонажа.
