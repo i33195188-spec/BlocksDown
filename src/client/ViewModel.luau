@@ -19,7 +19,8 @@ local WEAPON_MODEL_CONFIG = {
 	},
 	[3] = {
 		Name = "Blowtorch",
-		Transform = CFrame.new(1.05, -0.55, -1.75) * CFrame.Angles(0, math.rad(-90), 0),
+		-- Handle находится в нижней рукоятке; нулевой поворот направляет сопло вдоль -Z.
+		Transform = CFrame.new(1.10, -0.68, -1.85),
 	},
 	[4] = {
 		Name = "Extinguisher",

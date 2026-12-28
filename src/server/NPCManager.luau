@@ -1,4 +1,4 @@
--- Полноценные NPC-rig с Humanoid и ИИ передвижения через Humanoid:MoveTo().
+-- Официальные Roblox R15 NPC с Humanoid и ИИ через Humanoid:MoveTo().
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,43 +45,6 @@ local function getGroundPosition(position, height)
 	local hit = workspace:Raycast(origin, Vector3.new(0, -40, 0), params)
 	local groundY = hit and hit.Position.Y or (position.Y - spawnHeight)
 	return Vector3.new(origin.X, groundY + spawnHeight, origin.Z)
-end
-
-
-local function createRigPart(model, name, size, position, color, material, canCollide)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.Position = position
-	part.Color = color
-	part.Material = material
-	part.Anchored = false
-	part.CanCollide = canCollide ~= false
-	part.CanQuery = true
-	part.CanTouch = false
-	part:SetAttribute("Indestructible", true)
-	part.Parent = model
-	return part
-end
-
-
-local function weldParts(part0, part1)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = part0
-	weld.Part1 = part1
-	weld.Parent = part0
-end
-
-
-local function createMotor(part0, part1, name)
-	local motor = Instance.new("Motor6D")
-	motor.Name = name
-	motor.C0 = part0.CFrame:toObjectSpace(part1.CFrame)
-	motor.C1 = CFrame.identity
-	motor.Part0 = part0
-	motor.Part1 = part1
-	motor.Parent = part0
-	return motor
 end
 
 
@@ -150,64 +113,65 @@ local function createDialogueGui(model, head, npcName, role)
 end
 
 
-local function createR6Face(head)
-	local mesh = Instance.new("SpecialMesh")
-	mesh.Name = "RoundedMesh"
-	mesh.MeshType = Enum.MeshType.Sphere
-	mesh.Scale = Vector3.new(1.05, 1.05, 1.05)
-	mesh.Parent = head
-
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "Face"
-	surface.ResetOnSpawn = false
-	surface.LightInfluence = 0
-	surface.Parent = head
-
-	local face = Instance.new("TextLabel")
-	face.BackgroundTransparency = 1
-	face.Font = Enum.Font.GothamBold
-	face.Text = "•  •\n‿"
-	face.TextColor3 = Color3.fromRGB(35, 35, 35)
-	face.TextSize = 18
-	face.Size = UDim2.fromScale(1, 1)
-	face.Parent = surface
-end
-
-
--- Собирает полноценный R6-rig: Humanoid управляет Motor6D суставами.
 local function CreateHumanoidNPC(name, position, shirtColor, pantsColor)
-	local model = Instance.new("Model")
+	local description = Instance.new("HumanoidDescription")
+	-- Убираем внешние аксессуары: нужен только официальный R15 body rig.
+	for _, property in ipairs({
+		"Hat", "Hair", "Face", "Neck", "FaceAccessory", "HairAccessory",
+		"FrontAccessory", "BackAccessory", "WaistAccessory", "Pants", "Shirt",
+		"LeftLeg", "RightLeg", "LeftArm", "RightArm", "LeftShoe", "RightShoe",
+	}) do
+		pcall(function()
+			description[property] = 0
+		end)
+	end
+
+	local success, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+	end)
+	if not success or not model then
+		return nil
+	end
+
+	local root = model:FindFirstChild("HumanoidRootPart", true)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local head = model:FindFirstChild("Head", true)
+	local torso = model:FindFirstChild("Torso", true)
+	if not root or not humanoid or not head or not torso then
+		model:Destroy()
+		return nil
+	end
+
 	model.Name = name
-	model:SetAttribute("Npc", true)
-
-	local root = createRigPart(model, "HumanoidRootPart", Vector3.new(2, 1, 1), position, shirtColor, Enum.Material.Metal, true)
-	local torso = createRigPart(model, "Torso", Vector3.new(2, 2, 1), position + Vector3.new(0, 0.5, 0), shirtColor, Enum.Material.SmoothPlastic, true)
-	local head = createRigPart(model, "Head", Vector3.new(1, 1, 1), torso.Position + Vector3.new(0, 1.5, 0), Color3.fromRGB(205, 165, 135), Enum.Material.SmoothPlastic, false)
-	local leftArm = createRigPart(model, "Left Arm", Vector3.new(1, 2, 1), torso.Position + Vector3.new(-1.5, 0, 0), shirtColor, Enum.Material.SmoothPlastic, false)
-	local rightArm = createRigPart(model, "Right Arm", Vector3.new(1, 2, 1), torso.Position + Vector3.new(1.5, 0, 0), shirtColor, Enum.Material.SmoothPlastic, false)
-	local leftLeg = createRigPart(model, "Left Leg", Vector3.new(1, 2, 1), position + Vector3.new(-0.5, -2, 0), pantsColor, Enum.Material.Rubber, false)
-	local rightLeg = createRigPart(model, "Right Leg", Vector3.new(1, 2, 1), position + Vector3.new(0.5, -2, 0), pantsColor, Enum.Material.Rubber, false)
-
-	weldParts(root, torso)
-	local neck = createMotor(torso, head, "Neck")
-	createMotor(torso, leftArm, "LeftShoulder")
-	createMotor(torso, rightArm, "RightShoulder")
-	createMotor(root, leftLeg, "LeftHip")
-	createMotor(root, rightLeg, "RightHip")
-	createR6Face(head)
-
 	model.PrimaryPart = root
-	local humanoid = Instance.new("Humanoid")
-	humanoid.Name = "Humanoid"
+	model:SetAttribute("Npc", true)
+	model:SetAttribute("NpcSpawnPosition", position)
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			descendant:SetAttribute("Indestructible", true)
+		end
+	end
+
+	-- Тонируем только официальные части R15, не создавая собственные детали.
+	local function tintParts(partNames, color)
+		for _, partName in ipairs(partNames) do
+			local part = model:FindFirstChild(partName, true)
+			if part and part:IsA("BasePart") then
+				part.Color = color
+			end
+		end
+	end
+	tintParts({ "Torso", "Left Upper Arm", "Right Upper Arm" }, shirtColor)
+	tintParts({ "Left Upper Leg", "Right Upper Leg", "Left Lower Leg", "Right Lower Leg" }, pantsColor)
+
 	humanoid.WalkSpeed = 12
 	humanoid.HipHeight = 0
 	humanoid.JumpHeight = 7
 	humanoid.BreakJointsOnDeath = false
-	humanoid.RequiresNeck = true
 	pcall(function()
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	end)
-	humanoid.Parent = model
+	local neck = torso:FindFirstChild("Neck", true) or model:FindFirstChild("Neck", true)
 	return model, humanoid, root, head, torso, neck
 end
 
@@ -217,26 +181,15 @@ local function createNpc(map, spawn, id, index)
 	local displayName = isMax and "Макс" or "Доктор Вектор"
 	local role = isMax and "ИНЖЕНЕР" or "ИССЛЕДОВАТЕЛЬ"
 	local offset = index == 1 and Vector3.new(-4, 0, 4) or Vector3.new(4, 0, 4)
-	-- Raycast вниз гарантирует спавн ровно на 3 studs выше поверхности.
 	local origin = getGroundPosition(spawn.Position + offset, 3)
 	local bodyColor = isMax and Color3.fromRGB(70, 85, 65) or Color3.fromRGB(70, 65, 110)
 	local clothingColor = isMax and Color3.fromRGB(40, 45, 55) or Color3.fromRGB(45, 40, 65)
 	local model, humanoid, root, head, torso, neck = CreateHumanoidNPC(displayName, origin, bodyColor, clothingColor)
+	if not model then
+		return nil
+	end
 	model.Name = isMax and "NpcMax" or "NpcVector"
 	model:SetAttribute("NpcId", id)
-
-	if isMax then
-		local helmet = createRigPart(model, "Helmet", Vector3.new(1.2, 0.25, 1.2), head.Position + Vector3.new(0, 0.65, 0), Color3.fromRGB(255, 165, 0), Enum.Material.Neon, false)
-		weldParts(head, helmet)
-		local backpack = createRigPart(model, "Backpack", Vector3.new(0.8, 1, 0.4), torso.Position + Vector3.new(0, 0, 0.7), clothingColor, Enum.Material.Metal, false)
-		weldParts(torso, backpack)
-	else
-		local goggles = createRigPart(model, "Goggles", Vector3.new(1.1, 0.25, 0.2), head.Position + Vector3.new(0, 0.15, -0.55), Color3.fromRGB(80, 220, 255), Enum.Material.Neon, false)
-		weldParts(head, goggles)
-		local antenna = createRigPart(model, "Antenna", Vector3.new(0.1, 0.8, 0.1), head.Position + Vector3.new(0.4, 0.9, 0), Color3.fromRGB(80, 220, 255), Enum.Material.Neon, false)
-		weldParts(head, antenna)
-	end
-
 	model.Parent = map
 	model:PivotTo(CFrame.new(origin))
 	local _, dialogueLabel = createDialogueGui(model, head, displayName, role)
@@ -554,11 +507,20 @@ local function scanMaps()
 	if not spawn then
 		return
 	end
-	local npcs = {
-		createNpc(activeMap, spawn, "Max", 1),
-		createNpc(activeMap, spawn, "Vector", 2),
-	}
+	local npcs = {}
+	local maxNpc = createNpc(activeMap, spawn, "Max", 1)
+	if maxNpc then
+		table.insert(npcs, maxNpc)
+	end
+	local vectorNpc = createNpc(activeMap, spawn, "Vector", 2)
+	if vectorNpc then
+		table.insert(npcs, vectorNpc)
+	end
+	-- Если официальный API недоступен, не создаём самодельный fallback.
 	npcsByMap[activeMap] = npcs
+	if #npcs == 0 then
+		return
+	end
 	for _, npc in ipairs(npcs) do
 		task.delay(1, function()
 			say(npc, "MapStart", true)
@@ -601,7 +563,9 @@ local function updateNpcs()
 					if (flatTarget - npc.Head.Position).Magnitude > 0.2 then
 						local localDirection = npc.Torso.CFrame:VectorToObjectSpace(flatTarget - npc.Head.Position)
 						local yaw = math.atan2(localDirection.X, -localDirection.Z)
-						npc.Neck.DesiredAngle = math.clamp(yaw, -1.2, 1.2)
+						if npc.Neck then
+							npc.Neck.DesiredAngle = math.clamp(yaw, -1.2, 1.2)
+						end
 					end
 				end
 

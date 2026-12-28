@@ -120,6 +120,13 @@ function Atmosphere.create(parent)
 	createEdge(root, UDim2.fromOffset(0, 0), UDim2.new(0, 180, 1, 0), 0, 0, 1)
 	createEdge(root, UDim2.new(1, -180, 0, 0), UDim2.new(0, 180, 1, 0), 180, 0, 1)
 
+	root.ZIndex = 0
+	for _, descendant in ipairs(root:GetDescendants()) do
+		if descendant:IsA("GuiObject") then
+			descendant.ZIndex = 0
+		end
+	end
+
 	fadeStates[root] = {
 		targetVisible = true,
 		instances = collectFadeInstances(root),

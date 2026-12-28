@@ -43,6 +43,7 @@ function UiManager.create(dependencies)
 	-- ===== Главное меню =====
 	local mainMenu = Instance.new("Frame")
 	mainMenu.Name = "MainMenu"
+	mainMenu.ZIndex = 10
 	mainMenu.BackgroundTransparency = 1
 	mainMenu.Position = UDim2.new(0, 42, 0.5, -290)
 	mainMenu.Size = UDim2.fromOffset(460, 580)
@@ -51,6 +52,7 @@ function UiManager.create(dependencies)
 
 	local backdrop = Instance.new("Frame")
 	backdrop.Name = "MenuBackdrop"
+	backdrop.ZIndex = 0
 	backdrop.BackgroundColor3 = Theme.Colors.Graphite
 	backdrop.BackgroundTransparency = 0.28
 	backdrop.BorderSizePixel = 0
@@ -62,23 +64,27 @@ function UiManager.create(dependencies)
 	backdrop.Parent = mainMenu
 
 	local topAccent = Theme.createGradientDivider(420)
+	topAccent.ZIndex = 0
 	topAccent.Position = UDim2.fromOffset(20, 0)
 	topAccent.Parent = mainMenu
 
 	local menuContent = Instance.new("Frame")
 	menuContent.Name = "MenuContent"
+	menuContent.ZIndex = 10
 	menuContent.BackgroundTransparency = 1
 	menuContent.Size = UDim2.fromOffset(420, 540)
 	menuContent.Position = UDim2.fromOffset(20, 20)
 	menuContent.Parent = mainMenu
 
 	local badge = Theme.createBadge("// VOXEL DESTRUCTION SANDBOX // v0.1")
+	badge.ZIndex = 10
 	badge.Position = UDim2.fromOffset(0, 0)
 	badge.Size = UDim2.fromOffset(420, 28)
 	badge.Parent = menuContent
 
 	local titleRow = Instance.new("Frame")
 	titleRow.Name = "TitleRow"
+	titleRow.ZIndex = 10
 	titleRow.BackgroundTransparency = 1
 	titleRow.Position = UDim2.fromOffset(0, 44)
 	titleRow.Size = UDim2.fromOffset(420, 76)
@@ -106,6 +112,7 @@ function UiManager.create(dependencies)
 
 	local menuButtons = Instance.new("Frame")
 	menuButtons.Name = "MenuButtons"
+	menuButtons.ZIndex = 10
 	menuButtons.BackgroundTransparency = 1
 	menuButtons.Position = UDim2.fromOffset(0, 156)
 	menuButtons.Size = UDim2.fromOffset(380, 302)
@@ -285,6 +292,7 @@ function UiManager.create(dependencies)
 	-- ===== Компактный статус и подсказки =====
 	local statusBar = Instance.new("Frame")
 	statusBar.Name = "StatusBar"
+	statusBar.ZIndex = 10
 	statusBar.BackgroundColor3 = Theme.Colors.Graphite
 	statusBar.BackgroundTransparency = 0.18
 	statusBar.BorderSizePixel = 0
@@ -392,7 +400,7 @@ function UiManager.create(dependencies)
 		end
 	end)
 
-	-- Стартовое состояние: название видимо первым, молот появляется через 0.4 секунды.
+	-- Стартовое состояние: плавное появление названия с неоновым свечением.
 	Theme.show(mainMenu)
 	Theme.show(welcomeWindow)
 	menuShowcase.play()

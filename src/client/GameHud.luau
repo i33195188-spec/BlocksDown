@@ -12,7 +12,7 @@ function GameHud.create(player)
 	screenGui.Name = "BlocksDownGameHud"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 80
+	screenGui.DisplayOrder = 110
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
@@ -27,6 +27,7 @@ function GameHud.create(player)
 
 	local topRight = Instance.new("Frame")
 	topRight.Name = "TopRightButtons"
+	topRight.ZIndex = 10
 	topRight.BackgroundTransparency = 1
 	topRight.Position = UDim2.new(1, -306, 0, 20)
 	topRight.Size = UDim2.fromOffset(286, 42)
@@ -44,6 +45,7 @@ function GameHud.create(player)
 	-- Две узкие колонки занимают примерно вдвое меньше места, чем старая панель.
 	local hints = Instance.new("Frame")
 	hints.Name = "ControlsHints"
+	hints.ZIndex = 10
 	hints.BackgroundColor3 = Theme.Colors.Graphite
 	hints.BackgroundTransparency = 0.18
 	hints.BorderSizePixel = 0
@@ -57,6 +59,7 @@ function GameHud.create(player)
 
 	local hintsAccent = Instance.new("Frame")
 	hintsAccent.BackgroundColor3 = Theme.Colors.Accent
+	hintsAccent.ZIndex = 11
 	hintsAccent.BorderSizePixel = 0
 	hintsAccent.Position = UDim2.fromOffset(10, 0)
 	hintsAccent.Size = UDim2.fromOffset(154, 2)
@@ -101,6 +104,7 @@ function GameHud.create(player)
 
 	local fuelFrame = Instance.new("Frame")
 	fuelFrame.Name = "JetpackFuel"
+	fuelFrame.ZIndex = 10
 	fuelFrame.BackgroundColor3 = Theme.Colors.Graphite
 	fuelFrame.BackgroundTransparency = 0.18
 	fuelFrame.BorderSizePixel = 0

@@ -48,6 +48,20 @@ local uiSounds = {}
 local pendingSounds = {}
 
 
+local function applyZIndexTree(gui, baseZIndex)
+	gui.ZIndex = baseZIndex
+	for _, descendant in ipairs(gui:GetDescendants()) do
+		if descendant:IsA("GuiObject") then
+			if descendant:IsA("TextLabel") or descendant:IsA("TextButton") or descendant:IsA("ImageLabel") or descendant:IsA("ImageButton") then
+				descendant.ZIndex = baseZIndex + 2
+			else
+				descendant.ZIndex = baseZIndex + 1
+			end
+		end
+	end
+end
+
+
 -- Не вызываем Play до загрузки звука и не оставляем висящих обработчиков Loaded.
 local function playSoundWhenLoaded(sound)
 	if not sound then
@@ -170,6 +184,7 @@ function Theme.createLabel(text, textSize, color, font)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
 	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.ZIndex = 11
 
 	-- Ограничение размера текста, чтобы надпись не обрезалась.
 	local sizeConstraint = Instance.new("UITextSizeConstraint")
@@ -224,6 +239,7 @@ function Theme.createGradientDivider(width)
 	divider.BackgroundTransparency = 0
 	divider.BorderSizePixel = 0
 	divider.Size = UDim2.fromOffset(width, 2)
+	divider.ZIndex = 0
 
 	local gradient = Instance.new("UIGradient")
 	gradient.Color = ColorSequence.new({
@@ -253,6 +269,7 @@ function Theme.createButton(text, size, textSize, onClick)
 	button.TextColor3 = Theme.Colors.Text
 	button.TextSize = textSize
 	button.Size = size
+	button.ZIndex = 12
 	Theme.addCorner(button, Theme.CornerRadius)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
@@ -352,6 +369,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	button.AutoButtonColor = false
 	button.Text = ""
 	button.Size = size
+	button.ZIndex = 12
 	Theme.addCorner(button, 10)
 	local stroke = Theme.addStroke(button, Theme.Colors.GraphiteLight, 0.7, 1)
 	Theme.addSoftShadow(button)
@@ -363,17 +381,20 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	indicator.BorderSizePixel = 0
 	indicator.Position = UDim2.fromOffset(0, 8)
 	indicator.Size = UDim2.new(0, 4, 1, -16)
+	indicator.ZIndex = 13
 	Theme.addCorner(indicator, 2)
 	indicator.Parent = button
 
 	local titleLabel = Theme.createLabel(title, 18, Theme.Colors.Text, Theme.Fonts.Black)
 	Theme.addTitleShadow(titleLabel)
 	titleLabel.Position = UDim2.fromOffset(20, 10)
+	titleLabel.ZIndex = 13
 	titleLabel.Parent = button
 
 	local descriptionLabel = Theme.createWrappedLabel(description, 12, Theme.Colors.TextMuted, 230, 20)
 	descriptionLabel.Position = UDim2.fromOffset(20, 40)
 	descriptionLabel.TextWrapped = false
+	descriptionLabel.ZIndex = 13
 	descriptionLabel.TextYAlignment = Enum.TextYAlignment.Center
 	descriptionLabel.Parent = button
 
@@ -383,6 +404,7 @@ function Theme.createMenuButton(title, description, size, onClick, locked)
 	arrow.AutomaticSize = Enum.AutomaticSize.None
 	arrow.Size = UDim2.fromOffset(24, 24)
 	arrow.Position = UDim2.fromOffset(arrowX, arrowY)
+	arrow.ZIndex = 13
 	arrow.TextXAlignment = Enum.TextXAlignment.Center
 	arrow.Parent = button
 
@@ -523,6 +545,7 @@ function Theme.createWindow(title, size, position, onClose)
 	window.BackgroundTransparency = Theme.WindowTransparency
 	window.BorderSizePixel = 0
 	window.Size = size
+	window.ZIndex = 20
 	window.Position = position
 	Theme.addCorner(window, 12)
 	Theme.addSoftShadow(window)
@@ -664,6 +687,9 @@ end
 function Theme.show(gui)
 	if targetVisibility[gui] then
 		return
+	end
+	if gui.Name ~= "MainMenu" then
+		applyZIndexTree(gui, gui.ZIndex)
 	end
 	gui.Visible = true
 	Theme.animateAppear(gui)

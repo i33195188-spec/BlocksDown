@@ -161,65 +161,90 @@ function AchievementsWindow.create(parent, onClose)
 		end)
 	end
 
+	local toastQueue = {}
+	local processToastQueue = nil
+
 	local function acquireToastSlot()
-		for slot = 1, 8 do
+		for slot = 1, 2 do
 			if not toastSlots[slot] then
 				toastSlots[slot] = true
 				return slot
 			end
 		end
-		return 8
+		return nil
 	end
 
 
 	local function showNotification(achievement)
 		local slot = acquireToastSlot()
+		if not slot then
+			table.insert(toastQueue, achievement)
+			return
+		end
+
 		local notification = Instance.new("Frame")
 		notification.BackgroundColor3 = Color3.fromRGB(70, 55, 20)
 		notification.BackgroundTransparency = 0.08
 		notification.BorderSizePixel = 0
-		notification.Size = UDim2.fromOffset(500, 82)
-		notification.Position = UDim2.new(0.5, -250, -1.2, 0)
-		Theme.addCorner(notification, 10)
-		Theme.addStroke(notification, Theme.Colors.Accent, 0.1, 2)
+		notification.Size = UDim2.fromOffset(260, 54)
+		notification.Position = UDim2.new(1, 20, 0, 72 + (slot - 1) * 62)
+		notification.Active = false
+		notification.ZIndex = 30
+		Theme.addCorner(notification, 8)
+		Theme.addStroke(notification, Theme.Colors.Accent, 0.1, 1)
 		notification.Parent = parent
 
-		local title = Theme.createLabel("ДОСТИЖЕНИЕ ОТКРЫТО", 12, Theme.Colors.Accent, Theme.Fonts.Bold)
+		local title = Theme.createLabel("ДОСТИЖЕНИЕ ОТКРЫТО", 9, Theme.Colors.Accent, Theme.Fonts.Bold)
 		title.AutomaticSize = Enum.AutomaticSize.None
-		title.Position = UDim2.fromOffset(16, 8)
-		title.Size = UDim2.fromOffset(460, 20)
+		title.Position = UDim2.fromOffset(10, 4)
+		title.Size = UDim2.fromOffset(240, 12)
 		title.Parent = notification
-		local nameLabel = Theme.createLabel(achievement.Title or achievement.Id, 19, Theme.Colors.Text, Theme.Fonts.Bold)
+		local nameLabel = Theme.createLabel(achievement.Title or achievement.Id, 13, Theme.Colors.Text, Theme.Fonts.Bold)
 		nameLabel.AutomaticSize = Enum.AutomaticSize.None
-		nameLabel.Position = UDim2.fromOffset(16, 32)
-		nameLabel.Size = UDim2.fromOffset(460, 26)
+		nameLabel.Position = UDim2.fromOffset(10, 18)
+		nameLabel.Size = UDim2.fromOffset(240, 18)
+		nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 		nameLabel.Parent = notification
-		local description = Theme.createLabel(achievement.Description or "", 11, Theme.Colors.TextMuted, Theme.Fonts.Medium)
+		local description = Theme.createLabel(achievement.Description or "", 8, Theme.Colors.TextMuted, Theme.Fonts.Medium)
 		description.AutomaticSize = Enum.AutomaticSize.None
-		description.Position = UDim2.fromOffset(16, 58)
-		description.Size = UDim2.fromOffset(460, 18)
+		description.Position = UDim2.fromOffset(10, 38)
+		description.Size = UDim2.fromOffset(240, 12)
+		description.TextTruncate = Enum.TextTruncate.AtEnd
 		description.Parent = notification
+		for _, label in ipairs({ title, nameLabel, description }) do
+			label.ZIndex = 31
+		end
 
-		local targetPosition = UDim2.new(0.5, -250, 0, 24 + (slot - 1) * 92)
-		TweenService:Create(notification, TweenInfo.new(0.35, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+		local targetPosition = UDim2.new(1, -280, 0, 72 + (slot - 1) * 62)
+		TweenService:Create(notification, TweenInfo.new(0.25, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
 			Position = targetPosition,
 		}):Play()
 		Theme.playUiSound("Click", 0.28)
-		task.delay(3, function()
+		task.delay(2.5, function()
 			if not notification.Parent then
 				toastSlots[slot] = nil
+				if processToastQueue then processToastQueue() end
 				return
 			end
-			TweenService:Create(notification, TweenInfo.new(0.3), {
-				Position = UDim2.new(0.5, -250, -1.2, 0),
+			TweenService:Create(notification, TweenInfo.new(0.2), {
+				Position = UDim2.new(1, 20, 0, 72 + (slot - 1) * 62),
 				BackgroundTransparency = 1,
 			}):Play()
-			task.delay(0.32)
+			task.delay(0.22)
 			if notification.Parent then
 				notification:Destroy()
 			end
 			toastSlots[slot] = nil
+			if processToastQueue then processToastQueue() end
 		end)
+	end
+
+
+	processToastQueue = function()
+		if #toastQueue == 0 then
+			return
+		end
+		showNotification(table.remove(toastQueue, 1))
 	end
 
 

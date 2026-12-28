@@ -14,6 +14,7 @@ function WelcomeWindow.create(parent)
 	window.BorderSizePixel = 0
 	window.Position = UDim2.new(0.5, -310, 0.5, -160)
 	window.Size = UDim2.fromOffset(620, 320)
+	window.ZIndex = 20
 	window.Visible = false
 	Theme.addCorner(window, 12)
 	Theme.addStroke(window, Theme.Colors.Accent, 0.15, 2)

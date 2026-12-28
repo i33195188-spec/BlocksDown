@@ -603,24 +603,18 @@ local function isWedgeShape(part: BasePart): boolean
 	return false
 end
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, shardBudget: number?)
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, shardBudget: number?): number
 	if isProtectedWorldObject(part) then
 		return 0
 	end
 	local isGlass = isGlassPart(part)
-	local effectiveRadius = isExplosion and (radius * 0.92) or (radius * 0.78)
-	if isGlass then
-		-- Стекло не проходит voxel-grid: иначе появлялись бы дополнительные WedgePart.
-		local spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, shardBudget)
-		part:Destroy()
-		return spawned
-	end
+	local effectiveRadius = isGlass and math.clamp(radius, 2.5, 3) or (isExplosion and (radius * 0.92) or (radius * 0.78))
 
 	local cf = part.CFrame
 	local size = part.Size
 	local half = size * 0.5
 	local localHit = cf:PointToObjectSpace(hitPos)
-	local isWedge = isWedgeShape(part)
+	local isWedge = not isGlass and isWedgeShape(part)
 	local wasAnchored = part.Anchored
 	local cellStep = VOXEL_SIZE
 	local voxX = math.min(cellStep, size.X)
@@ -641,13 +635,13 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 
 	local function snapDown(val: number, minB: number, step: number): number
 		if step <= 0.05 then return minB end
-		local s = minB + math.floor((val - minB) / step) * step
+		local s = math.floor((val - minB) / step) * step + minB
 		return (s - minB < MIN_REMAINING_SIZE) and minB or s
 	end
 
 	local function snapUp(val: number, minB: number, maxB: number, step: number): number
 		if step <= 0.05 then return maxB end
-		local s = minB + math.ceil((val - minB) / step) * step
+		local s = math.ceil((val - minB) / step) * step + minB
 		return (maxB - s < MIN_REMAINING_SIZE) and maxB or s
 	end
 
@@ -666,44 +660,13 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 		return -half.Y + t * size.Y
 	end
 
-	local function createWallPiece(pSize: Vector3, localCenter: Vector3, isCutEdge: boolean, preserveWedge: boolean, cornerQuadrant: number?)
+	local function createWallPiece(pSize: Vector3, localCenter: Vector3, isCutEdge: boolean, preserveWedge: boolean)
 		if pSize.X < MIN_REMAINING_SIZE or pSize.Y < MIN_REMAINING_SIZE or pSize.Z < MIN_REMAINING_SIZE then
 			return
 		end
 
 		local p: BasePart
-		local extraRot = CFrame.new()
-
-		if isGlass and cornerQuadrant ~= nil then
-			local w = Instance.new("WedgePart")
-			if size.Z <= size.X and size.Z <= size.Y then
-				w.Size = Vector3.new(pSize.Z, pSize.Y, pSize.X)
-				local base = CFrame.Angles(0, math.rad(-90), 0)
-				if cornerQuadrant == 1 then
-					extraRot = base
-				elseif cornerQuadrant == 2 then
-					extraRot = CFrame.Angles(0, math.rad(90), 0)
-				elseif cornerQuadrant == 3 then
-					extraRot = base * CFrame.Angles(math.rad(180), 0, 0) * CFrame.Angles(0, math.rad(180), 0)
-				else
-					extraRot = CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(math.rad(180), 0, 0) * CFrame.Angles(0, math.rad(180), 0)
-				end
-			elseif size.X <= size.Z and size.X <= size.Y then
-				w.Size = pSize
-				if cornerQuadrant == 1 then
-					extraRot = CFrame.new()
-				elseif cornerQuadrant == 2 then
-					extraRot = CFrame.Angles(0, math.rad(180), 0)
-				elseif cornerQuadrant == 3 then
-					extraRot = CFrame.Angles(math.rad(180), 0, 0) * CFrame.Angles(0, math.rad(180), 0)
-				else
-					extraRot = CFrame.Angles(math.rad(180), 0, 0)
-				end
-			else
-				w.Size = pSize
-			end
-			p = w
-		elseif preserveWedge and isWedge then
+		if preserveWedge and isWedge then
 			local w = Instance.new("WedgePart")
 			w.Size = pSize
 			p = w
@@ -714,7 +677,7 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 		end
 
 		p.Name = part.Name
-		p.CFrame = cf * CFrame.new(localCenter) * extraRot
+		p.CFrame = cf * CFrame.new(localCenter)
 		p.Anchored = wasAnchored
 		p.CanCollide = true
 		p.CanTouch = not wasAnchored
@@ -727,14 +690,12 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 	if isWedge then
 		local leftSize = Vector3.new(gx0 - (-half.X), size.Y, size.Z)
 		if leftSize.X >= MIN_REMAINING_SIZE then
-			createWallPiece(leftSize, Vector3.new((-half.X + gx0) * 0.5, 0, 0), false, true, nil)
+			createWallPiece(leftSize, Vector3.new((-half.X + gx0) * 0.5, 0, 0), false, true)
 		end
-
 		local rightSize = Vector3.new(half.X - gx1, size.Y, size.Z)
 		if rightSize.X >= MIN_REMAINING_SIZE then
-			createWallPiece(rightSize, Vector3.new((gx1 + half.X) * 0.5, 0, 0), false, true, nil)
+			createWallPiece(rightSize, Vector3.new((gx1 + half.X) * 0.5, 0, 0), false, true)
 		end
-
 		gy0 = -half.Y
 		gy1 = half.Y
 		gz0 = -half.Z
@@ -748,11 +709,10 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 			{ Vector3.new(gx0, gy0, -half.Z), Vector3.new(gx1, gy1, gz0) },
 			{ Vector3.new(gx0, gy0, gz1), Vector3.new(gx1, gy1, half.Z) },
 		}
-
 		for _, box in ipairs(outerBoxes) do
 			local bSize = box[2] - box[1]
 			if bSize.X >= MIN_REMAINING_SIZE and bSize.Y >= MIN_REMAINING_SIZE and bSize.Z >= MIN_REMAINING_SIZE then
-				createWallPiece(bSize, (box[1] + box[2]) * 0.5, false, false, nil)
+				createWallPiece(bSize, (box[1] + box[2]) * 0.5, false, false)
 			end
 		end
 	end
@@ -760,13 +720,10 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 	local spanX = math.max(0.15, gx1 - gx0)
 	local spanY = math.max(0.15, gy1 - gy0)
 	local spanZ = math.max(0.15, gz1 - gz0)
-
-	local maxCells = isGlass and 320 or MAX_GRID_CELLS
 	local nx = math.max(1, math.round(spanX / math.max(0.2, voxX)))
 	local ny = math.max(1, math.round(spanY / math.max(0.2, voxY)))
 	local nz = math.max(1, math.round(spanZ / math.max(0.2, voxZ)))
-
-	while nx * ny * nz > maxCells do
+	while nx * ny * nz > MAX_GRID_CELLS do
 		if nx >= ny and nx >= nz and nx > 1 then
 			nx = math.max(1, math.floor(nx * 0.75))
 		elseif ny >= nx and ny >= nz and ny > 1 then
@@ -794,7 +751,6 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 			local cy = gy0 + (iy - 0.5) * stepY
 			for iz = 1, nz do
 				local cz = gz0 + (iz - 0.5) * stepZ
-
 				if isWedge and cy > getWedgeMaxYAtZ(cz) then
 					solid[ix][iy][iz] = false
 					visited[ix][iy][iz] = true
@@ -802,23 +758,15 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 					local worldCell = (cf * CFrame.new(cx, cy, cz)).Position
 					local diff = worldCell - hitPos
 					local dist = Vector3.new(diff.X, diff.Y * 0.92, diff.Z).Magnitude
-
 					local rLimit = effectiveRadius
 					local skipBoundary = false
-					if isGlass then
-						local angle = math.atan2(cy - localHit.Y, (size.Z <= size.X) and (cx - localHit.X) or (cz - localHit.Z))
-						local rayWave = math.sin(angle * 7 + seed) * 0.22 + math.cos(angle * 11 - seed) * 0.16
-						local jagged = math.noise(math.cos(angle) * 3.1 + seed, math.sin(angle) * 3.1) * 0.35 + rayWave
-						rLimit = effectiveRadius * (1 + jagged)
-					else
-						-- Пер-voxel разброс и пропуск граничных блоков дают зубчатый край.
+					if not isGlass then
 						local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
 						local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
 						local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
 						rLimit = jaggedRadius + edgeNoise * edgeFactor
 						skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
 					end
-
 					local broken = not skipBoundary and dist <= rLimit
 					solid[ix][iy][iz] = not broken
 					visited[ix][iy][iz] = broken
@@ -827,109 +775,71 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 		end
 	end
 
-	local function getGlassCornerQuadrant(ix: number, iy: number, iz: number): number?
-		if not isGlass then return nil end
-		local leftOpen = (ix > 1) and not solid[ix - 1][iy][iz]
-		local rightOpen = (ix < nx) and not solid[ix + 1][iy][iz]
-		local downOpen = (iy > 1) and not solid[ix][iy - 1][iz]
-		local upOpen = (iy < ny) and not solid[ix][iy + 1][iz]
-		local backOpen = (iz > 1) and not solid[ix][iy][iz - 1]
-		local frontOpen = (iz < nz) and not solid[ix][iy][iz + 1]
-
-		if size.Z <= size.X and size.Z <= size.Y then
-			if leftOpen and upOpen and not rightOpen and not downOpen then return 1 end
-			if rightOpen and upOpen and not leftOpen and not downOpen then return 2 end
-			if leftOpen and downOpen and not rightOpen and not upOpen then return 3 end
-			if rightOpen and downOpen and not leftOpen and not upOpen then return 4 end
-			if leftOpen and upOpen and rightOpen then return (ix % 2 == 0) and 1 or 2 end
-			if leftOpen and downOpen and rightOpen then return (ix % 2 == 0) and 3 or 4 end
-		elseif size.X <= size.Z and size.X <= size.Y then
-			if backOpen and upOpen and not frontOpen and not downOpen then return 1 end
-			if frontOpen and upOpen and not backOpen and not downOpen then return 2 end
-			if backOpen and downOpen and not frontOpen and not upOpen then return 3 end
-			if frontOpen and downOpen and not backOpen and not upOpen then return 4 end
-			if backOpen and upOpen and frontOpen then return (iz % 2 == 0) and 1 or 2 end
-			if backOpen and downOpen and frontOpen then return (iz % 2 == 0) and 3 or 4 end
-		end
-		return nil
-	end
-
 	for ix = 1, nx do
 		for iy = 1, ny do
 			for iz = 1, nz do
 				if solid[ix][iy][iz] and not visited[ix][iy][iz] then
-					local quad = getGlassCornerQuadrant(ix, iy, iz)
-					if isGlass and quad ~= nil then
-						visited[ix][iy][iz] = true
-						createWallPiece(
-							Vector3.new(stepX, stepY, stepZ),
-							Vector3.new(gx0 + (ix - 0.5) * stepX, gy0 + (iy - 0.5) * stepY, gz0 + (iz - 0.5) * stepZ),
-							true,
-							false,
-							quad
-						)
-					else
-						local maxX = ix
-						while maxX < nx and solid[maxX + 1][iy][iz] and not visited[maxX + 1][iy][iz] and getGlassCornerQuadrant(maxX + 1, iy, iz) == nil do
-							maxX += 1
+					local maxX = ix
+					while maxX < nx and solid[maxX + 1][iy][iz] and not visited[maxX + 1][iy][iz] do
+						maxX += 1
+					end
+					local maxY = iy
+					while maxY < ny do
+						local okY = true
+						for tx = ix, maxX do
+							if not solid[tx][maxY + 1][iz] or visited[tx][maxY + 1][iz] then
+								okY = false
+								break
+							end
 						end
-
-						local maxY = iy
-						while maxY < ny do
-							local okY = true
-							for tx = ix, maxX do
-								if not solid[tx][maxY + 1][iz] or visited[tx][maxY + 1][iz] or getGlassCornerQuadrant(tx, maxY + 1, iz) ~= nil then
-									okY = false
+						if okY then maxY += 1 else break end
+					end
+					local maxZ = iz
+					while maxZ < nz do
+						local okZ = true
+						for tx = ix, maxX do
+							for ty = iy, maxY do
+								if not solid[tx][ty][maxZ + 1] or visited[tx][ty][maxZ + 1] then
+									okZ = false
 									break
 								end
 							end
-							if okY then maxY += 1 else break end
+							if not okZ then break end
 						end
-
-						local maxZ = iz
-						while maxZ < nz do
-							local okZ = true
-							for tx = ix, maxX do
-								for ty = iy, maxY do
-									if not solid[tx][ty][maxZ + 1] or visited[tx][ty][maxZ + 1] or getGlassCornerQuadrant(tx, ty, maxZ + 1) ~= nil then
-										okZ = false
-										break
-									end
-								end
-								if not okZ then break end
-							end
-							if okZ then maxZ += 1 else break end
-						end
-
-						for tx = ix, maxX do
-							for ty = iy, maxY do
-								for tz = iz, maxZ do
-									visited[tx][ty][tz] = true
-								end
-							end
-						end
-
-						createWallPiece(
-							Vector3.new((maxX - ix + 1) * stepX, (maxY - iy + 1) * stepY, (maxZ - iz + 1) * stepZ),
-							Vector3.new(
-								gx0 + ((ix - 1 + maxX) * 0.5) * stepX,
-								gy0 + ((iy - 1 + maxY) * 0.5) * stepY,
-								gz0 + ((iz - 1 + maxZ) * 0.5) * stepZ
-							),
-							true,
-							false,
-							nil
-						)
+						if okZ then maxZ += 1 else break end
 					end
+					for tx = ix, maxX do
+						for ty = iy, maxY do
+							for tz = iz, maxZ do
+								visited[tx][ty][tz] = true
+							end
+						end
+					end
+					createWallPiece(
+						Vector3.new((maxX - ix + 1) * stepX, (maxY - iy + 1) * stepY, (maxZ - iz + 1) * stepZ),
+						Vector3.new(
+							gx0 + ((ix - 1 + maxX) * 0.5) * stepX,
+							gy0 + ((iy - 1 + maxY) * 0.5) * stepY,
+							gz0 + ((iz - 1 + maxZ) * 0.5) * stepZ
+						),
+						true,
+						false
+					)
 				end
 			end
 		end
 	end
 
-	spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget)
+	local spawned = 0
+	if isGlass then
+		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, shardBudget)
+	else
+		spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget)
+	end
 	part:Destroy()
-	return 0
+	return spawned
 end
+
 
 local function bindFallingCollisionBreak(cluster: { BasePart })
 	local brokeOnce = false
@@ -1120,10 +1030,12 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 
 	local totalScrapBudget = blast and 26 or 10
 	local glassShardsRemaining = GLASS_SHARDS_PER_HIT
+	local hasGlassHit = false
 
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
 			if isGlassPart(part) then
+				hasGlassHit = true
 				if glassShardsRemaining > 0 then
 					local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining) or 0
 					glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
@@ -1140,7 +1052,10 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		end
 	end
 
-	checkCollapseAround(hitPosition, math.max(24, radius * 5))
+	-- Локальный glass cut не должен инициировать collapse всей стеклянной панели.
+	if not hasGlassHit then
+		checkCollapseAround(hitPosition, math.max(24, radius * 5))
+	end
 	return #hitParts
 end
 
