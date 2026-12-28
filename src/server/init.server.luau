@@ -48,6 +48,9 @@ local DestructionEngine = requireServerModule("DestructionEngine")
 -- RemoteEvent создаётся до загрузки остальных серверных модулей.
 DestructionEngine.setup()
 
+local FallImpactManager = requireServerModule("FallImpactManager")
+FallImpactManager.setup()
+
 local MapManager = requireServerModule("MapManager")
 MapManager.setup()
 

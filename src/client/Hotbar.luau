@@ -1,5 +1,5 @@
--- Кастомный нижний хотбар из 4 слотов.
--- Переключение выполняется кнопками интерфейса, клавишами 1–4 и колесиком мыши.
+-- Кастомный нижний хотбар из 5 слотов.
+-- Переключение выполняется кнопками интерфейса, клавишами 1–5 и колесиком мыши.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -82,7 +82,7 @@ function Hotbar.create(playerGui, onSelect)
 		slot.BackgroundTransparency = 0.1
 		slot.BorderSizePixel = 0
 		slot.AutoButtonColor = false
-		slot.Text = string.format("%d. %s", index, definition.Name)
+		slot.Text = string.format("%d. %s", index, definition.DisplayName or definition.Name)
 		slot.TextTransparency = 0
 		slot.TextScaled = true
 		slot.TextWrapped = false

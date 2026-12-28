@@ -26,6 +26,11 @@ local WEAPON_MODEL_CONFIG = {
 		Name = "Extinguisher",
 		Transform = CFrame.new(1.15, -0.72, -1.95) * CFrame.Angles(math.rad(-8), math.rad(-10), math.rad(90)),
 	},
+	[5] = {
+		Name = "RPG",
+		Transform = CFrame.new(1.0, -0.65, -1.7),
+		AlignLongestAxisToForward = true,
+	},
 }
 
 local player = nil
@@ -412,7 +417,7 @@ end
 
 
 function ViewModel.setWeapon(index)
-	currentIndex = math.clamp(index, 1, 4)
+	currentIndex = math.clamp(index, 1, 5)
 	if enabled then
 		buildModel(currentIndex)
 	end
@@ -428,7 +433,7 @@ function ViewModel.playAction(index)
 		return
 	end
 	cancelSledgeAnimation()
-	local strength = index == 2 and 0.65 or 0.35
+	local strength = index == 5 and 0.9 or (index == 2 and 0.65 or 0.35)
 	animationValues.Recoil.Value = strength
 	tweenValue("Recoil", 0, index == 2 and 0.3 or 0.18)
 end

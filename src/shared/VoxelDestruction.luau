@@ -198,14 +198,14 @@ local function isNpcPart(inst: Instance): boolean
 	return false
 end
 
-local function isProtectedWorldObject(inst: BasePart): boolean
+local function isProtectedWorldObject(inst: BasePart, allowFloorBreak: boolean?): boolean
 	if inst:IsA("SpawnLocation") or inst:IsA("Terrain") then
 		return true
 	end
 	local partName = string.lower(inst.Name)
 	local parentName = inst.Parent and string.lower(inst.Parent.Name) or ""
 	local fullName = string.lower(inst:GetFullName())
-	if inst.Name == "Baseplate"
+	if (inst.Name == "Baseplate" and not allowFloorBreak)
 		or inst.Material == Enum.Material.Basalt
 		or hasProtectedBasaltName(partName)
 		or hasProtectedBasaltName(parentName)
@@ -213,7 +213,7 @@ local function isProtectedWorldObject(inst: BasePart): boolean
 		return true
 	end
 	-- Большая плоскость защищается только как базовый пол, а не как потолок.
-	if inst.Size.X > 60 and inst.Size.Z > 60 and inst.Size.Y <= 4
+	if not allowFloorBreak and inst.Size.X > 60 and inst.Size.Z > 60 and inst.Size.Y <= 4
 		and inst.Position.Y - inst.Size.Y * 0.5 <= 2 then
 		return true
 	end
@@ -710,8 +710,8 @@ local function createRemainingBox(template: BasePart, minimum: Vector3, maximum:
 end
 
 
--- Вычитает локальный прямоугольный объём, как в первоначальном скрипте.
-local function carveOriginalBlock(part: BasePart, cutMin: Vector3, cutMax: Vector3)
+-- Вычитает локальный объём: крупные внешние блоки сохраняются, а край пробоины делится на ступени.
+local function carveOriginalBlock(part: BasePart, cutMin: Vector3, cutMax: Vector3, hitPos: Vector3, radius: number)
 	local half = part.Size * 0.5
 	local originalMin = -half
 	local originalMax = half
@@ -725,6 +725,33 @@ local function carveOriginalBlock(part: BasePart, cutMin: Vector3, cutMax: Vecto
 	}
 	for _, box in ipairs(boxes) do
 		createRemainingBox(part, box[1], box[2])
+	end
+
+	-- Внутри выреза оставляем только клетки вне случайного радиуса; размер клетки не меньше исходного вокселя.
+	local cutSize = cutMax - cutMin
+	local divX = math.clamp(math.ceil(cutSize.X / VOXEL_SIZE), 1, 4)
+	local divY = math.clamp(math.ceil(cutSize.Y / VOXEL_SIZE), 1, 4)
+	local divZ = math.clamp(math.ceil(cutSize.Z / VOXEL_SIZE), 1, 4)
+	local cellSize = Vector3.new(cutSize.X / divX, cutSize.Y / divY, cutSize.Z / divZ)
+	for ix = 0, divX - 1 do
+		for iy = 0, divY - 1 do
+			for iz = 0, divZ - 1 do
+				local minimum = cutMin + Vector3.new(ix * cellSize.X, iy * cellSize.Y, iz * cellSize.Z)
+				local maximum = Vector3.new(
+					math.min(cutMax.X, minimum.X + cellSize.X),
+					math.min(cutMax.Y, minimum.Y + cellSize.Y),
+					math.min(cutMax.Z, minimum.Z + cellSize.Z)
+				)
+				local center = (minimum + maximum) * 0.5
+				local worldCenter = (part.CFrame * CFrame.new(center)).Position
+				local distance = (worldCenter - hitPos).Magnitude
+				local jitter = 0.65 + math.random() * 0.70
+				local broken = distance <= radius * jitter
+				if not broken then
+					createRemainingBox(part, minimum, maximum, 0.01)
+				end
+			end
+		end
 	end
 	part:Destroy()
 end
@@ -768,7 +795,8 @@ local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: numb
 				local localPosition = startOffset + Vector3.new(x * cellSize.X, y * cellSize.Y, z * cellSize.Z)
 				local worldPosition = (partCFrame * CFrame.new(localPosition)).Position
 				local distance = (worldPosition - hitPos).Magnitude
-				if distance <= radius + math.random(-0.25, 0.25) then
+				local jitter = 0.65 + math.random() * 0.70
+				if distance <= radius * jitter then
 					table.insert(destroyedCells, localPosition)
 				else
 					table.insert(survivingCells, localPosition)
@@ -798,13 +826,13 @@ local function carveOriginalPart(part: BasePart, hitPos: Vector3, radius: number
 	end
 
 	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
-	carveOriginalBlock(part, cutMin, cutMax)
+	carveOriginalBlock(part, cutMin, cutMax, hitPos, radius)
 	return spawned
 end
 
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
-	if isProtectedWorldObject(part) or not part.Parent then
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, allowFloorBreak: boolean?): number
+	if isProtectedWorldObject(part, allowFloorBreak) or not part.Parent then
 		return 0
 	end
 
@@ -903,7 +931,7 @@ local function playHeavyFallingImpact(position: Vector3)
 end
 
 
--- При быстром ударе о землю от падающей группы откалываются несколько обломков.
+-- При быстром ударе о землю от падающей группы откалываются обломки, а тяжёлый кусок пробивает перекрытие.
 local function bindFallingBreak(part: BasePart, fallState)
 	if part:GetAttribute("FallingBreakBound") then
 		return
@@ -911,17 +939,23 @@ local function bindFallingBreak(part: BasePart, fallState)
 	part:SetAttribute("FallingBreakBound", true)
 
 	part.Touched:Connect(function(other)
-		if fallState.Broken or not part.Parent or not other or not other:IsA("BasePart") then
+		if fallState.Broken or not part.Parent or not other then
 			return
 		end
-		if not other.CanCollide
-			or isPlayerCharacterPart(other)
-			or isNpcPart(other)
-			or isDebrisPart(other) then
+		local isTerrain = other:IsA("Terrain")
+		if not isTerrain and not other:IsA("BasePart") then
 			return
 		end
-		if not other.Anchored and not isGroundSupport(other) then
-			return
+		if not isTerrain then
+			if not other.CanCollide
+				or isPlayerCharacterPart(other)
+				or isNpcPart(other)
+				or isDebrisPart(other) then
+				return
+			end
+			if not other.Anchored and not isGroundSupport(other) then
+				return
+			end
 		end
 
 		local velocity = part.AssemblyLinearVelocity
@@ -929,18 +963,39 @@ local function bindFallingBreak(part: BasePart, fallState)
 			return
 		end
 		fallState.Broken = true
-		local contactPosition = other:GetClosestPointOnSurface(part.Position)
+		local contactPosition = part.Position
+		local surfaceNormal = Vector3.yAxis
+		if not isTerrain then
+			contactPosition = other:GetClosestPointOnSurface(part.Position)
+			surfaceNormal = other.CFrame.UpVector
+		else
+			contactPosition = part.Position - Vector3.new(0, part.Size.Y * 0.5, 0)
+		end
+
 		spawnClumpedVoxelScraps(
 			part,
 			contactPosition,
 			2.4,
 			math.max(18, velocity.Magnitude * 0.55),
 			false,
-			other.CFrame.UpVector,
+			surfaceNormal,
 			5,
 			5
 		)
 		playHeavyFallingImpact(contactPosition)
+
+		-- Terrain и защищённые опоры не разрушаются; обычный этаж пробивается на скорости выше 18.
+		if velocity.Magnitude > 18 and not isTerrain and not isProtectedWorldObject(other, true) then
+			local fallRadius = math.clamp(math.max(part.Size.X, part.Size.Y, part.Size.Z) * 0.8, 3, 7)
+			VoxelDestruction.Destroy(
+				contactPosition,
+				fallRadius,
+				math.max(35, velocity.Magnitude * 1.6),
+				false,
+				surfaceNormal,
+				true
+			)
+		end
 		task.defer(function()
 			if part.Parent then
 				part:Destroy()
@@ -1131,14 +1186,14 @@ local function checkCollapseAround(center: Vector3, scanRadius: number)
 end
 
 
-function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: number?, isExplosion: boolean?, surfaceNormal: Vector3?)
+function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: number?, isExplosion: boolean?, surfaceNormal: Vector3?, allowFloorBreak: boolean?)
 	local power = force or 25
 	local blast = (isExplosion == true) or (isExplosion == "Bomb")
 
 	local rawHits = Workspace:GetPartBoundsInRadius(hitPosition, radius)
 	local hitParts: { BasePart } = {}
 	for _, obj in ipairs(rawHits) do
-		if obj:IsA("BasePart") and not isProtectedWorldObject(obj) then
+		if obj:IsA("BasePart") and not isProtectedWorldObject(obj, allowFloorBreak) then
 			table.insert(hitParts, obj)
 		end
 	end
@@ -1184,14 +1239,14 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
 			if isGlassPart(part) then
-				local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining) or 0
+				local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining, allowFloorBreak) or 0
 				glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
 			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 then
 				part:Destroy()
 			else
 				local perPartBudget = (totalScrapBudget > 0) and math.min(totalScrapBudget, blast and 8 or 4) or 0
 				totalScrapBudget -= perPartBudget
-				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, perPartBudget)
+				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, perPartBudget, nil, allowFloorBreak)
 			end
 		end
 	end

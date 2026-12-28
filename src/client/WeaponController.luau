@@ -30,6 +30,7 @@ local KEY_TO_SLOT = {
 	[Enum.KeyCode.Two] = 2,
 	[Enum.KeyCode.Three] = 3,
 	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
 }
 
 
@@ -91,7 +92,7 @@ local function updateCrosshairTarget()
 	end
 	local definition = weapons and weapons[selected]
 	local canAim = enabled and definition
-		and (definition.Kind == "Melee" or definition.Kind == "Burner")
+		and (definition.Kind == "Melee" or definition.Kind == "Burner" or definition.Kind == "Rocket")
 	if not canAim then
 		hud.setCrosshairTargeting(false)
 		return

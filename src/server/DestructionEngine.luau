@@ -209,7 +209,7 @@ local function getPlayerFromPart(part)
 end
 
 
-local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal, player)
+local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal, player, allowFloorBreak)
 	local destruction = getVoxelDestruction()
 	if not destruction then
 		return 0
@@ -232,7 +232,7 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 
 	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
 	if type(destruction.Destroy) == "function" then
-		broken = destruction.Destroy(position, radius, force, isExplosion, surfaceNormal) or 0
+		broken = destruction.Destroy(position, radius, force, isExplosion, surfaceNormal, allowFloorBreak) or 0
 	elseif type(destruction.destroyInRadius) == "function" then
 		local result
 		if suppressExplosionFX then
@@ -322,9 +322,9 @@ local function getExplosionRemote()
 end
 
 
-local function isExplosionProtectedPart(part)
+local function isExplosionProtectedPart(part, allowFloorBreak)
 	local destruction = getVoxelDestruction()
-	if destruction and type(destruction.IsProtected) == "function" and destruction.IsProtected(part) then
+	if destruction and type(destruction.IsProtected) == "function" and destruction.IsProtected(part, allowFloorBreak) then
 		return true
 	end
 	local fullName = string.lower(part:GetFullName())
@@ -472,6 +472,126 @@ TriggerExplosion = function(position, radius)
 end
 
 DestructionEngine.TriggerExplosion = TriggerExplosion
+
+
+local GROUND_SLAM_RADIUS = 3.5
+local GROUND_SLAM_RAY_LENGTH = 20
+
+
+local function isGroundSlamDebris(part)
+	if not part or not part:IsA("BasePart") then
+		return false
+	end
+	if not part.Anchored and part.AssemblyLinearVelocity.Magnitude > 1 then
+		return true
+	end
+	if part.CollisionGroup == "VoxelDust" or part:GetAttribute("IsDebrisShard") then
+		return true
+	end
+	local partName = string.lower(part.Name)
+	return partName == "glassshard"
+		or partName == "voxelscrap"
+		or partName == "voxeldebris"
+		or partName == "debris"
+end
+
+
+local function findGroundSlamHit(origin, character)
+	local currentOrigin = origin
+	for _ = 1, 8 do
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { character }
+		local hit = workspace:Raycast(currentOrigin, Vector3.new(0, -GROUND_SLAM_RAY_LENGTH, 0), params)
+		if not hit then
+			return nil
+		end
+		if isGroundSlamDebris(hit.Instance) then
+			currentOrigin = hit.Position - Vector3.new(0, 0.75, 0)
+		else
+			return hit
+		end
+	end
+	return nil
+end
+
+
+-- Серверный Ground Slam: один удар пробивает нужное число этажей под ногами игрока.
+function DestructionEngine.GroundSlam(player, impactPosition, impactSpeed)
+	if not player or typeof(impactPosition) ~= "Vector3" or type(impactSpeed) ~= "number" then
+		return 0
+	end
+	local speed = math.max(0, impactSpeed)
+	local floors = speed > 100 and 4 or (speed >= 70 and 2 or (speed >= 45 and 1 or 0))
+	if floors == 0 then
+		return 0
+	end
+
+	local character = player.Character
+	if not character then
+		return 0
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return 0
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local origin = impactPosition - Vector3.new(0, root.Size.Y * 0.5 + 0.25, 0)
+	local destroyed = 0
+	local blocked = false
+	local lastPosition = origin
+
+	for _ = 1, floors do
+		local hit = findGroundSlamHit(origin, character)
+		if not hit then
+			break
+		end
+		local part = hit.Instance
+		lastPosition = hit.Position
+		local isTerrain = part:IsA("Terrain")
+		local isProtected = isTerrain
+			or part:IsA("SpawnLocation")
+			or (part:IsA("BasePart") and isExplosionProtectedPart(part, true))
+		if isProtected then
+			blocked = true
+			break
+		end
+
+		local broken = destroyAt(hit.Position, GROUND_SLAM_RADIUS, "High", part, "GroundSlam", false, hit.Normal, player, true)
+		if broken <= 0 then
+			blocked = true
+			break
+		end
+		destroyed += 1
+		if TriggerExplosion then
+			TriggerExplosion(hit.Position, GROUND_SLAM_RADIUS)
+		end
+		local partHeight = part:IsA("BasePart") and part.Size.Y or 1
+		origin = Vector3.new(origin.X, hit.Position.Y - math.max(2, partHeight + 1), origin.Z)
+	end
+
+	local velocity = root.AssemblyLinearVelocity
+	if blocked then
+		-- Защищённая опора останавливает падение, но даёт пыль и тряску.
+		root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+		spawnParticleBurst(lastPosition, Color3.fromRGB(180, 180, 180), 0.8, 24, 4, 0)
+		if TriggerExplosion then
+			TriggerExplosion(lastPosition, 2)
+		end
+	elseif destroyed > 0 then
+		-- После пробития пола игрок не застревает на краю пробоины и продолжает падать.
+		if humanoid then
+			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+		end
+		root.AssemblyLinearVelocity = Vector3.new(velocity.X, -math.max(18, speed * 0.35), velocity.Z)
+	else
+		spawnParticleBurst(lastPosition, Color3.fromRGB(180, 180, 180), 0.8, 24, 4, 0)
+		if TriggerExplosion then
+			TriggerExplosion(lastPosition, 2)
+		end
+	end
+	return destroyed
+end
 
 
 detonateBarrel = function(rootPart, player, sourceKind)
@@ -913,6 +1033,17 @@ local function throwExplosive(player, origin, direction, hit, definition, qualit
 end
 
 
+local ROCKET_EXPLOSION_RADIUS = 8
+
+
+local function detonateRocket(position, hitPart, player, quality)
+	destroyAt(position, ROCKET_EXPLOSION_RADIUS, quality, hitPart, "Rocket", false, nil, player)
+	if TriggerExplosion then
+		TriggerExplosion(position, ROCKET_EXPLOSION_RADIUS)
+	end
+end
+
+
 local function launchRocket(player, origin, direction, targetPosition, quality)
 	local character = player.Character
 	local target = targetPosition or (origin + direction * 100)
@@ -921,9 +1052,15 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 		flightDirection = direction
 	end
 	flightDirection = flightDirection.Unit
+	local muzzleOrigin = origin + flightDirection * 1.5
+	if (target - muzzleOrigin).Magnitude <= 1.5 then
+		detonateRocket(target, nil, player, quality)
+		return
+	end
 
 	local rocket = Instance.new("Part")
 	rocket.Name = "RPG Rocket"
+	rocket:SetAttribute("Indestructible", true)
 	rocket.Shape = Enum.PartType.Cylinder
 	rocket.Size = Vector3.new(0.35, 0.9, 0.35)
 	rocket.Color = Color3.fromRGB(70, 75, 80)
@@ -932,12 +1069,12 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 	rocket.CanCollide = false
 	rocket.CanQuery = false
 	rocket.CanTouch = false
-	rocket.CFrame = CFrame.lookAt(origin + flightDirection * 2, origin + flightDirection * 3)
+	rocket.CFrame = CFrame.lookAt(muzzleOrigin, muzzleOrigin + flightDirection)
 		* CFrame.Angles(math.pi / 2, 0, 0)
 	rocket.Parent = workspace
 	rocket.AssemblyLinearVelocity = flightDirection * 45
 
-	-- Компенсация гравитации удерживает ракету на линии прицела.
+	-- BodyForce компенсирует workspace.Gravity: при стандартной положительной гравитации сила направлена вверх.
 	local gravityCompensation = Instance.new("BodyForce")
 	gravityCompensation.Force = Vector3.new(0, rocket:GetMass() * workspace.Gravity, 0)
 	gravityCompensation.Parent = rocket
@@ -956,16 +1093,19 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 				return
 			end
 
-			-- Каждый шаг направлен точно к выбранной точке прицела.
+			-- Направление к цели корректируется только по прямой линии прицела.
 			local toTarget = target - rocket.Position
 			local distance = toTarget.Magnitude
-			if distance <= 2 then
+			if distance <= 1.5 then
 				rocket:Destroy()
-				destroyAt(target, 8, quality, nil, "Rocket", false, nil, player)
+				detonateRocket(target, nil, player, quality)
 				return
 			end
 			local stepDirection = toTarget.Unit
 			rocket.AssemblyLinearVelocity = stepDirection * 45
+			if step % 2 == 0 then
+				spawnParticleBurst(rocket.Position, Color3.fromRGB(255, 120, 25), 0.35, 32, 4, 1)
+			end
 			if step % 3 == 0 then
 				spawnSmoke(rocket.Position)
 			end
@@ -976,15 +1116,16 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 			local hit = workspace:Raycast(rocket.Position, stepDirection * math.min(2, distance), params)
 			if hit and hit.Instance ~= rocket then
 				local position = hit.Position
+				local hitPart = hit.Instance:IsA("BasePart") and hit.Instance or nil
 				rocket:Destroy()
-				destroyAt(position, 8, quality, hit.Instance, "Rocket", false, nil, player)
+				detonateRocket(position, hitPart, player, quality)
 				return
 			end
 		end
 		if rocket.Parent then
 			local position = rocket.Position
 			rocket:Destroy()
-			destroyAt(position, 8, quality, nil, "Rocket", false, nil, player)
+			detonateRocket(position, nil, player, quality)
 		end
 	end)
 end
