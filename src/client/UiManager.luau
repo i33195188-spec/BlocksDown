@@ -40,15 +40,50 @@ function UiManager.create(dependencies)
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
+	local modalCursorUnlocker = Instance.new("TextButton")
+	modalCursorUnlocker.Name = "ModalCursorUnlocker"
+	modalCursorUnlocker.Size = UDim2.new(0, 0, 0, 0)
+	modalCursorUnlocker.BackgroundTransparency = 1
+	modalCursorUnlocker.Text = ""
+	modalCursorUnlocker.Active = true
+	modalCursorUnlocker.Visible = false
+	pcall(function()
+		modalCursorUnlocker.Modal = true
+	end)
+	modalCursorUnlocker.Parent = screenGui
+
 	local atmosphere = Atmosphere.create(atmosphereScreenGui)
 	local isInGame = false
 	local returnToMainMenu = nil
+	local cursorFree = _G.cursorFree == true
+
+	local function applyCursorState(free)
+		cursorFree = free == true
+		_G.cursorFree = cursorFree
+		if not isInGame then
+			modalCursorUnlocker.Visible = false
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			UserInputService.MouseIconEnabled = true
+			return
+		end
+
+		modalCursorUnlocker.Visible = cursorFree
+		player.CameraMode = cursorFree and Enum.CameraMode.Classic or Enum.CameraMode.LockFirstPerson
+		UserInputService.MouseBehavior = cursorFree and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = cursorFree
+	end
 
 	local function setCursor(free)
+		applyCursorState(free)
 		if movement then
 			movement.setCursorFree(free)
 		end
 	end
+
+	RunService.RenderStepped:Connect(function()
+		cursorFree = _G.cursorFree == true
+		applyCursorState(cursorFree)
+	end)
 
 	-- ===== Главное меню =====
 	local mainMenu = Instance.new("Frame")
@@ -392,8 +427,12 @@ function UiManager.create(dependencies)
 		setCursor(true)
 	end)
 
-	-- M (Ь) и J (О) обрабатываются до gameProcessed, чтобы клавиши работали всегда.
+	-- Tab и LeftAlt переключают курсор до стандартной обработки Roblox.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.LeftAlt then
+			setCursor(not cursorFree)
+			return
+		end
 		if input.KeyCode == Enum.KeyCode.M then
 			toggleSettings()
 			return

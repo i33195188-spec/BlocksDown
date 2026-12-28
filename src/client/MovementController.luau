@@ -203,7 +203,10 @@ function MovementController.create(dependencies)
 
 	local function setCursorFree(free)
 		free = free == true
-		_G.isCursorUnlocked = free
+		_G.cursorFree = free
+		if enabled then
+			player.CameraMode = free and Enum.CameraMode.Classic or Enum.CameraMode.LockFirstPerson
+		end
 		UserInputService.MouseBehavior = free and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = free
 	end

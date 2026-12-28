@@ -18,6 +18,9 @@ local player = Players.LocalPlayer
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 end)
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+end)
 
 CameraController.initialize(player, settings)
 local weaponController = WeaponController.create({
