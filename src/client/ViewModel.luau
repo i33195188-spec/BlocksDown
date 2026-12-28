@@ -19,8 +19,8 @@ local WEAPON_MODEL_CONFIG = {
 	},
 	[3] = {
 		Name = "Blowtorch",
-		-- 90° вокруг Y направляет сопло по -Z; смещение вверх фиксирует нижнюю серую рукоятку.
-		Transform = CFrame.new(1.10, -0.43, -1.85) * CFrame.Angles(0, math.rad(90), 0),
+		Transform = CFrame.new(0.9, -0.7, -1.4),
+		AlignLongestAxisToForward = true,
 	},
 	[4] = {
 		Name = "Extinguisher",
@@ -33,6 +33,7 @@ local camera = nil
 local enabled = false
 local currentIndex = 1
 local currentModel = nil
+local currentModelTransform = nil
 local animationValues = nil
 local animationTweens = {}
 local sledgeAnimationVersion = 0
@@ -242,6 +243,38 @@ local function createFallbackModel()
 end
 
 
+-- Находим самую длинную ось модели и направляем её в -Z камеры без фиксированного угла.
+local function getAlignedModelTransform(model: Model, baseTransform: CFrame, alignLongestAxis: boolean?): CFrame
+	if not alignLongestAxis then
+		return baseTransform
+	end
+	local success, boundingCFrame, boundingSize = pcall(function()
+		return model:GetBoundingBox()
+	end)
+	if not success or not boundingCFrame or not boundingSize then
+		return baseTransform
+	end
+
+	local sizeX = math.abs(boundingSize.X)
+	local sizeY = math.abs(boundingSize.Y)
+	local sizeZ = math.abs(boundingSize.Z)
+	local longestAxis = Vector3.new(1, 0, 0)
+	if sizeY > sizeX and sizeY >= sizeZ then
+		longestAxis = Vector3.new(0, 1, 0)
+	elseif sizeZ > sizeX and sizeZ > sizeY then
+		longestAxis = Vector3.new(0, 0, 1)
+	end
+
+	local worldAxis = (boundingCFrame.Rotation * longestAxis).Unit
+	if worldAxis.Magnitude < 0.1 then
+		return baseTransform
+	end
+	-- lookAt направляет -Z вдоль axis; inverse переносит сам axis в -Z.
+	local alignment = CFrame.lookAt(Vector3.zero, worldAxis).Rotation:Inverse()
+	return baseTransform * alignment
+end
+
+
 local function setModelTransform(target)
 	if not currentModel or not currentModel.Parent or not currentModel.PrimaryPart then
 		return
@@ -276,8 +309,9 @@ local function buildModel(index)
 
 	model.Name = "BlocksDownViewModel"
 	currentModel = model
+	currentModelTransform = getAlignedModelTransform(model, config.Transform, config.AlignLongestAxisToForward)
 	model.Parent = camera
-	setModelTransform(camera.CFrame * config.Transform)
+	setModelTransform(camera.CFrame * currentModelTransform)
 
 	if animationValues then
 		animationValues.Equip.Value = 1
@@ -356,7 +390,8 @@ function ViewModel.initialize(localPlayer)
 			swing * 0.3 + swayRoll
 		)
 		local config = WEAPON_MODEL_CONFIG[currentIndex] or WEAPON_MODEL_CONFIG[1]
-		setModelTransform(camera.CFrame * config.Transform * CFrame.new(animationOffset) * rotation)
+		local baseTransform = currentModelTransform or config.Transform
+		setModelTransform(camera.CFrame * baseTransform * CFrame.new(animationOffset) * rotation)
 	end)
 end
 

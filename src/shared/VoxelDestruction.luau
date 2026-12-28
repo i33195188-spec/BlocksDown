@@ -16,7 +16,6 @@ local PLAYER_GROUP = "Players"
 
 local VOXEL_SIZE = 1.0
 local MIN_REMAINING_SIZE = 0.2
-local MAX_GRID_CELLS = 180
 local MAX_ACTIVE_CHUNKS = 450
 local MAX_GLASS_SHARDS = 40
 local GLASS_SHARDS_MIN_PER_HIT = 12
@@ -213,7 +212,9 @@ local function isProtectedWorldObject(inst: BasePart): boolean
 		or hasProtectedBasaltName(fullName) then
 		return true
 	end
-	if inst.Size.X > 60 and inst.Size.Z > 60 and inst.Size.Y <= 4 then
+	-- Большая плоскость защищается только как базовый пол, а не как потолок.
+	if inst.Size.X > 60 and inst.Size.Z > 60 and inst.Size.Y <= 4
+		and inst.Position.Y - inst.Size.Y * 0.5 <= 2 then
 		return true
 	end
 	if inst:GetAttribute("Indestructible") or inst:FindFirstAncestor("EscapeVan") or inst:FindFirstAncestor("MenuPreviewMap") then
@@ -663,249 +664,156 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 	end
 end
 
-local function isWedgeShape(part: BasePart): boolean
-	if part:IsA("WedgePart") then
-		return true
+local function getCutBounds(part: BasePart, localCenter: Vector3, radius: number)
+	local half = part.Size * 0.5
+	local originalMin = -half
+	local originalMax = half
+	local cutMin = Vector3.new(
+		math.max(originalMin.X, localCenter.X - radius),
+		math.max(originalMin.Y, localCenter.Y - radius),
+		math.max(originalMin.Z, localCenter.Z - radius)
+	)
+	local cutMax = Vector3.new(
+		math.min(originalMax.X, localCenter.X + radius),
+		math.min(originalMax.Y, localCenter.Y + radius),
+		math.min(originalMax.Z, localCenter.Z + radius)
+	)
+	if cutMin.X >= cutMax.X or cutMin.Y >= cutMax.Y or cutMin.Z >= cutMax.Z then
+		return nil
 	end
-	if part:IsA("Part") and part.Shape == Enum.PartType.Wedge then
-		return true
-	end
-	return false
+	return cutMin, cutMax
 end
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
-	if isProtectedWorldObject(part) then
+
+-- earliest-алгоритм: оставшиеся блоки создаются крупными прямоугольниками.
+local function createRemainingBox(template: BasePart, minimum: Vector3, maximum: Vector3, minimumSize: number?)
+	local size = maximum - minimum
+	local threshold = minimumSize or MIN_REMAINING_SIZE
+	if size.X < threshold or size.Y < threshold or size.Z < threshold then
+		return nil
+	end
+
+	local clone = Instance.new("Part")
+	clone.Name = template.Name
+	clone.Shape = Enum.PartType.Block
+	clone.Size = size
+	clone.CFrame = template.CFrame * CFrame.new((minimum + maximum) * 0.5)
+	copyProps(template, clone, false)
+	clone.Anchored = template.Anchored
+	clone.CanCollide = template.CanCollide
+	clone.CanQuery = template.CanQuery
+	clone.CanTouch = template.CanTouch
+	clone.CollisionGroup = template.CollisionGroup
+	CollectionService:AddTag(clone, DESTRUCTIBLE_TAG)
+	clone.Parent = template.Parent
+	return clone
+end
+
+
+-- Вычитает локальный прямоугольный объём, как в первоначальном скрипте.
+local function carveOriginalBlock(part: BasePart, cutMin: Vector3, cutMax: Vector3)
+	local half = part.Size * 0.5
+	local originalMin = -half
+	local originalMax = half
+	local boxes = {
+		{ Vector3.new(originalMin.X, originalMin.Y, originalMin.Z), Vector3.new(cutMin.X, originalMax.Y, originalMax.Z) },
+		{ Vector3.new(cutMax.X, originalMin.Y, originalMin.Z), Vector3.new(originalMax.X, originalMax.Y, originalMax.Z) },
+		{ Vector3.new(cutMin.X, originalMin.Y, originalMin.Z), Vector3.new(cutMax.X, cutMin.Y, originalMax.Z) },
+		{ Vector3.new(cutMin.X, cutMax.Y, originalMin.Z), Vector3.new(cutMax.X, originalMax.Y, originalMax.Z) },
+		{ Vector3.new(cutMin.X, cutMin.Y, originalMin.Z), Vector3.new(cutMax.X, cutMax.Y, cutMin.Z) },
+		{ Vector3.new(cutMin.X, cutMin.Y, cutMax.Z), Vector3.new(cutMax.X, cutMax.Y, originalMax.Z) },
+	}
+	for _, box in ipairs(boxes) do
+		createRemainingBox(part, box[1], box[2])
+	end
+	part:Destroy()
+end
+
+
+local function spawnCarvedDebris(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+	if isGlassPart(part) then
+		return spawnTriangleGlassShardsInHole(
+			part,
+			hitPos,
+			radius,
+			surfaceNormal,
+			isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil,
+			glassShardBudget
+		) or 0
+	end
+	spawnClumpedVoxelScraps(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	return 0
+end
+
+
+-- Для небольших и не прямоугольных деталей используется исходная сетка не более 4×4×4.
+local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+	local partSize = part.Size
+	local partCFrame = part.CFrame
+	local divX = math.clamp(math.ceil(partSize.X / VOXEL_SIZE), 1, 4)
+	local divY = math.clamp(math.ceil(partSize.Y / VOXEL_SIZE), 1, 4)
+	local divZ = math.clamp(math.ceil(partSize.Z / VOXEL_SIZE), 1, 4)
+	local cellSize = Vector3.new(partSize.X / divX, partSize.Y / divY, partSize.Z / divZ)
+	local startOffset = Vector3.new(
+		-partSize.X * 0.5 + cellSize.X * 0.5,
+		-partSize.Y * 0.5 + cellSize.Y * 0.5,
+		-partSize.Z * 0.5 + cellSize.Z * 0.5
+	)
+
+	local destroyedCells = {}
+	local survivingCells = {}
+	for x = 0, divX - 1 do
+		for y = 0, divY - 1 do
+			for z = 0, divZ - 1 do
+				local localPosition = startOffset + Vector3.new(x * cellSize.X, y * cellSize.Y, z * cellSize.Z)
+				local worldPosition = (partCFrame * CFrame.new(localPosition)).Position
+				local distance = (worldPosition - hitPos).Magnitude
+				if distance <= radius + math.random(-0.25, 0.25) then
+					table.insert(destroyedCells, localPosition)
+				else
+					table.insert(survivingCells, localPosition)
+				end
+			end
+		end
+	end
+
+	if #destroyedCells == 0 then
 		return 0
 	end
-	local isGlass = isGlassPart(part)
-	local effectiveRadius = isGlass and math.clamp(radius, 2.5, 3) or (isExplosion and (radius * 0.92) or (radius * 0.78))
 
-	local cf = part.CFrame
-	local size = part.Size
-	local half = size * 0.5
-	local localHit = cf:PointToObjectSpace(hitPos)
-	local isWedge = not isGlass and isWedgeShape(part)
-	local wasAnchored = part.Anchored
-	local cellStep = VOXEL_SIZE
-	local voxX = math.min(cellStep, size.X)
-	local voxY = math.min(cellStep, size.Y)
-	local voxZ = math.min(cellStep, size.Z)
-
-	local maxReach = effectiveRadius * 1.3 + 0.5
-	local minGrid = Vector3.new(
-		math.max(-half.X, localHit.X - maxReach),
-		math.max(-half.Y, localHit.Y - maxReach),
-		math.max(-half.Z, localHit.Z - maxReach)
-	)
-	local maxGrid = Vector3.new(
-		math.min(half.X, localHit.X + maxReach),
-		math.min(half.Y, localHit.Y + maxReach),
-		math.min(half.Z, localHit.Z + maxReach)
-	)
-
-	local function snapDown(val: number, minB: number, step: number): number
-		if step <= 0.05 then return minB end
-		local s = math.floor((val - minB) / step) * step + minB
-		return (s - minB < MIN_REMAINING_SIZE) and minB or s
-	end
-
-	local function snapUp(val: number, minB: number, maxB: number, step: number): number
-		if step <= 0.05 then return maxB end
-		local s = math.ceil((val - minB) / step) * step + minB
-		return (maxB - s < MIN_REMAINING_SIZE) and maxB or s
-	end
-
-	local gx0 = snapDown(minGrid.X, -half.X, voxX)
-	local gx1 = snapUp(maxGrid.X, -half.X, half.X, voxX)
-	local gy0 = snapDown(minGrid.Y, -half.Y, voxY)
-	local gy1 = snapUp(maxGrid.Y, -half.Y, half.Y, voxY)
-	local gz0 = snapDown(minGrid.Z, -half.Z, voxZ)
-	local gz1 = snapUp(maxGrid.Z, -half.Z, half.Z, voxZ)
-
-	local parent = part.Parent
-	local oldGroup = part.CollisionGroup
-
-	local function getWedgeMaxYAtZ(localZ: number): number
-		local t = math.max(0, math.min(1, (localZ + half.Z) / math.max(0.01, size.Z)))
-		return -half.Y + t * size.Y
-	end
-
-	local function createWallPiece(pSize: Vector3, localCenter: Vector3, isCutEdge: boolean, preserveWedge: boolean)
-		if pSize.X < MIN_REMAINING_SIZE or pSize.Y < MIN_REMAINING_SIZE or pSize.Z < MIN_REMAINING_SIZE then
-			return
-		end
-
-		local p: BasePart
-		if preserveWedge and isWedge then
-			local w = Instance.new("WedgePart")
-			w.Size = pSize
-			p = w
-		else
-			local b = Instance.new("Part")
-			b.Size = pSize
-			p = b
-		end
-
-		p.Name = part.Name
-		p.CFrame = cf * CFrame.new(localCenter)
-		p.Anchored = wasAnchored
-		p.CanCollide = true
-		p.CanTouch = not wasAnchored
-		p.CollisionGroup = wasAnchored and "Default" or oldGroup
-		copyProps(part, p, isCutEdge and isExplosion and not isGlass)
-		CollectionService:AddTag(p, DESTRUCTIBLE_TAG)
-		p.Parent = parent
-	end
-
-	if isWedge then
-		local leftSize = Vector3.new(gx0 - (-half.X), size.Y, size.Z)
-		if leftSize.X >= MIN_REMAINING_SIZE then
-			createWallPiece(leftSize, Vector3.new((-half.X + gx0) * 0.5, 0, 0), false, true)
-		end
-		local rightSize = Vector3.new(half.X - gx1, size.Y, size.Z)
-		if rightSize.X >= MIN_REMAINING_SIZE then
-			createWallPiece(rightSize, Vector3.new((gx1 + half.X) * 0.5, 0, 0), false, true)
-		end
-		gy0 = -half.Y
-		gy1 = half.Y
-		gz0 = -half.Z
-		gz1 = half.Z
-	else
-		local outerBoxes = {
-			{ Vector3.new(-half.X, -half.Y, -half.Z), Vector3.new(gx0, half.Y, half.Z) },
-			{ Vector3.new(gx1, -half.Y, -half.Z), Vector3.new(half.X, half.Y, half.Z) },
-			{ Vector3.new(gx0, -half.Y, -half.Z), Vector3.new(gx1, gy0, half.Z) },
-			{ Vector3.new(gx0, gy1, -half.Z), Vector3.new(gx1, half.Y, half.Z) },
-			{ Vector3.new(gx0, gy0, -half.Z), Vector3.new(gx1, gy1, gz0) },
-			{ Vector3.new(gx0, gy0, gz1), Vector3.new(gx1, gy1, half.Z) },
-		}
-		for _, box in ipairs(outerBoxes) do
-			local bSize = box[2] - box[1]
-			if bSize.X >= MIN_REMAINING_SIZE and bSize.Y >= MIN_REMAINING_SIZE and bSize.Z >= MIN_REMAINING_SIZE then
-				createWallPiece(bSize, (box[1] + box[2]) * 0.5, false, false)
-			end
-		end
-	end
-
-	local spanX = math.max(0.15, gx1 - gx0)
-	local spanY = math.max(0.15, gy1 - gy0)
-	local spanZ = math.max(0.15, gz1 - gz0)
-	local nx = math.max(1, math.round(spanX / math.max(0.2, voxX)))
-	local ny = math.max(1, math.round(spanY / math.max(0.2, voxY)))
-	local nz = math.max(1, math.round(spanZ / math.max(0.2, voxZ)))
-	while nx * ny * nz > MAX_GRID_CELLS do
-		if nx >= ny and nx >= nz and nx > 1 then
-			nx = math.max(1, math.floor(nx * 0.75))
-		elseif ny >= nx and ny >= nz and ny > 1 then
-			ny = math.max(1, math.floor(ny * 0.75))
-		elseif nz > 1 then
-			nz = math.max(1, math.floor(nz * 0.75))
-		else
-			break
-		end
-	end
-
-	local stepX = spanX / nx
-	local stepY = spanY / ny
-	local stepZ = spanZ / nz
-	local seed = (hitPos.X * 2.3 + hitPos.Y * 4.1 + hitPos.Z * 5.7) % 100
-	local solid, visited = {}, {}
-
-	for ix = 1, nx do
-		solid[ix] = {}
-		visited[ix] = {}
-		local cx = gx0 + (ix - 0.5) * stepX
-		for iy = 1, ny do
-			solid[ix][iy] = {}
-			visited[ix][iy] = {}
-			local cy = gy0 + (iy - 0.5) * stepY
-			for iz = 1, nz do
-				local cz = gz0 + (iz - 0.5) * stepZ
-				if isWedge and cy > getWedgeMaxYAtZ(cz) then
-					solid[ix][iy][iz] = false
-					visited[ix][iy][iz] = true
-				else
-					local worldCell = (cf * CFrame.new(cx, cy, cz)).Position
-					local diff = worldCell - hitPos
-					local dist = Vector3.new(diff.X, diff.Y * 0.92, diff.Z).Magnitude
-					local rLimit = effectiveRadius
-					local skipBoundary = false
-					local edgeFactor = math.clamp(dist / math.max(effectiveRadius, 0.01), 0, 1)
-					local edgeNoise = math.noise(cx * 3.1 + seed, cy * 3.1 + cz * 2.7) * 0.22
-					local jaggedRadius = effectiveRadius * (0.65 + math.random() * 0.65)
-					rLimit = jaggedRadius + edgeNoise * edgeFactor
-					skipBoundary = edgeFactor > 0.65 and math.random() < 0.2
-					local broken = not skipBoundary and dist <= rLimit
-					solid[ix][iy][iz] = not broken
-					visited[ix][iy][iz] = broken
-				end
-			end
-		end
-	end
-
-	for ix = 1, nx do
-		for iy = 1, ny do
-			for iz = 1, nz do
-				if solid[ix][iy][iz] and not visited[ix][iy][iz] then
-					local maxX = ix
-					while maxX < nx and solid[maxX + 1][iy][iz] and not visited[maxX + 1][iy][iz] do
-						maxX += 1
-					end
-					local maxY = iy
-					while maxY < ny do
-						local okY = true
-						for tx = ix, maxX do
-							if not solid[tx][maxY + 1][iz] or visited[tx][maxY + 1][iz] then
-								okY = false
-								break
-							end
-						end
-						if okY then maxY += 1 else break end
-					end
-					local maxZ = iz
-					while maxZ < nz do
-						local okZ = true
-						for tx = ix, maxX do
-							for ty = iy, maxY do
-								if not solid[tx][ty][maxZ + 1] or visited[tx][ty][maxZ + 1] then
-									okZ = false
-									break
-								end
-							end
-							if not okZ then break end
-						end
-						if okZ then maxZ += 1 else break end
-					end
-					for tx = ix, maxX do
-						for ty = iy, maxY do
-							for tz = iz, maxZ do
-								visited[tx][ty][tz] = true
-							end
-						end
-					end
-					createWallPiece(
-						Vector3.new((maxX - ix + 1) * stepX, (maxY - iy + 1) * stepY, (maxZ - iz + 1) * stepZ),
-						Vector3.new(
-							gx0 + ((ix - 1 + maxX) * 0.5) * stepX,
-							gy0 + ((iy - 1 + maxY) * 0.5) * stepY,
-							gz0 + ((iz - 1 + maxZ) * 0.5) * stepZ
-						),
-						true,
-						false
-					)
-				end
-			end
-		end
-	end
-
-	local spawned = 0
-	if isGlass then
-		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil, glassShardBudget)
-	else
-		spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	for _, localPosition in ipairs(survivingCells) do
+		createRemainingBox(part, localPosition - cellSize * 0.5, localPosition + cellSize * 0.5, 0.01)
 	end
 	part:Destroy()
 	return spawned
+end
+
+
+local function carveOriginalPart(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+	local localHit = part.CFrame:PointToObjectSpace(hitPos)
+	local cutMin, cutMax = getCutBounds(part, localHit, radius)
+	if not cutMin or not cutMax then
+		return 0
+	end
+
+	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	carveOriginalBlock(part, cutMin, cutMax)
+	return spawned
+end
+
+
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+	if isProtectedWorldObject(part) or not part.Parent then
+		return 0
+	end
+
+	local isGlass = isGlassPart(part)
+	local effectiveRadius = isGlass and math.clamp(radius, 2.5, 3) or (isExplosion and (radius * 0.92) or (radius * 0.78))
+	if part:IsA("Part") and part.Shape == Enum.PartType.Block then
+		return carveOriginalPart(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	end
+	return shatterOriginalGrid(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
 end
 
 
@@ -918,6 +826,30 @@ local function isDebrisPart(part: BasePart): boolean
 end
 
 
+local function hasGroundName(value: string): boolean
+	local normalized = normalizeProtectedText(string.lower(value))
+	if normalized == "floor" or normalized == "ground" or normalized == "пол" or normalized == "земля" then
+		return true
+	end
+	-- CamelCase имена вроде MapFloor не путаем с background.
+	if string.find(value, "Floor", 1, true)
+		or string.find(value, "Ground", 1, true)
+		or string.find(value, "Пол", 1, true)
+		or string.find(value, "Земл", 1, true) then
+		return true
+	end
+	for _, token in ipairs({ "floor", "ground", "пол", "земля" }) do
+		if string.find(normalized, "_" .. token, 1, true)
+			or string.find(normalized, token .. "_", 1, true)
+			or string.find(normalized, "-" .. token, 1, true)
+			or string.find(normalized, token .. "-", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+
 local function isGroundSupport(part: BasePart): boolean
 	if isPlayerCharacterPart(part) or isNpcPart(part) or isDebrisPart(part) then
 		return false
@@ -925,38 +857,166 @@ local function isGroundSupport(part: BasePart): boolean
 	if part:IsA("SpawnLocation") or part.Name == "Baseplate" or part.Material == Enum.Material.Basalt then
 		return true
 	end
-	if hasProtectedBasaltName(part.Name) then
+	if hasProtectedBasaltName(part.Name) or hasGroundName(part.Name) then
 		return true
 	end
 	local parent = part.Parent
-	return parent ~= nil and hasProtectedBasaltName(parent.Name)
+	if parent and (hasProtectedBasaltName(parent.Name) or hasGroundName(parent.Name)) then
+		return true
+	end
+
+	-- Большая плоскость у нулевого уровня считается базовым полом карты.
+	local bottom = part.Position.Y - part.Size.Y * 0.5
+	return part.Anchored
+		and part.Size.X > 60
+		and part.Size.Z > 60
+		and part.Size.Y <= 4
+		and bottom <= 2
+end
+
+
+local function isStructuralNode(part: BasePart): boolean
+	return part.Anchored
+		and part.CanCollide
+		and not part.Massless
+		and not isPlayerCharacterPart(part)
+		and not isNpcPart(part)
+		and not isDebrisPart(part)
+end
+
+
+local function playHeavyFallingImpact(position: Vector3)
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "FallingImpactAnchor"
+	anchor.Parent = Workspace
+	anchor.WorldPosition = position
+
+	local sound = Instance.new("Sound")
+	sound.Name = "FallingImpactSound"
+	sound.SoundId = "rbxassetid://5801257793"
+	sound.Volume = 0.85
+	sound.PlaybackSpeed = 0.65
+	sound.RollOffMaxDistance = 120
+	sound.Parent = anchor
+	playSoundWhenLoaded(sound)
+	Debris:AddItem(anchor, 3)
+end
+
+
+-- При быстром ударе о землю от падающей группы откалываются несколько обломков.
+local function bindFallingBreak(part: BasePart, fallState)
+	if part:GetAttribute("FallingBreakBound") then
+		return
+	end
+	part:SetAttribute("FallingBreakBound", true)
+
+	part.Touched:Connect(function(other)
+		if fallState.Broken or not part.Parent or not other or not other:IsA("BasePart") then
+			return
+		end
+		if not other.CanCollide
+			or isPlayerCharacterPart(other)
+			or isNpcPart(other)
+			or isDebrisPart(other) then
+			return
+		end
+		if not other.Anchored and not isGroundSupport(other) then
+			return
+		end
+
+		local velocity = part.AssemblyLinearVelocity
+		if velocity.Magnitude < 12 then
+			return
+		end
+		fallState.Broken = true
+		local contactPosition = other:GetClosestPointOnSurface(part.Position)
+		spawnClumpedVoxelScraps(
+			part,
+			contactPosition,
+			2.4,
+			math.max(18, velocity.Magnitude * 0.55),
+			false,
+			other.CFrame.UpVector,
+			5,
+			5
+		)
+		playHeavyFallingImpact(contactPosition)
+		task.defer(function()
+			if part.Parent then
+				part:Destroy()
+			end
+		end)
+	end)
 end
 
 
 local function checkCollapseAround(center: Vector3, scanRadius: number)
 	local boxSize = Vector3.new(scanRadius * 2, scanRadius * 2.5, scanRadius * 2)
 	local nearby = Workspace:GetPartBoundsInBox(CFrame.new(center), boxSize)
-	local candidates: { BasePart } = {}
-	local candidateSet: { [BasePart]: boolean } = {}
+	local nodes: { BasePart } = {}
+	local nodeSet: { [BasePart]: boolean } = {}
+	local releaseCandidate: { [BasePart]: boolean } = {}
+	local contacts: { [BasePart]: { BasePart } } = {}
+	local contactSet: { [BasePart]: { [BasePart]: boolean } } = {}
+	local grounded: { [BasePart]: boolean } = {}
+
+	local function addNode(part: BasePart)
+		if nodeSet[part] or not isStructuralNode(part) then
+			return
+		end
+		nodeSet[part] = true
+		table.insert(nodes, part)
+		releaseCandidate[part] = not isProtectedWorldObject(part)
+		if isGroundSupport(part) then
+			grounded[part] = true
+		end
+		contacts[part] = {}
+		contactSet[part] = {}
+	end
 
 	for _, part in ipairs(nearby) do
-		if part:IsA("BasePart")
-			and part.Anchored
-			and part.CanCollide
-			and not part.Massless
-			and not isProtectedWorldObject(part)
-			and not isPlayerCharacterPart(part)
-			and not isNpcPart(part)
-			and not isDebrisPart(part) then
-			table.insert(candidates, part)
-			candidateSet[part] = true
+		if part:IsA("BasePart") then
+			addNode(part)
 		end
 	end
-	if #candidates == 0 then
+	if #nodes == 0 then
 		return
 	end
 
-	-- Проба увеличивает каждую деталь на 0.3 studs со всех сторон.
+	local function addContact(from: BasePart, to: BasePart)
+		if from == to or not nodeSet[from] or not nodeSet[to] then
+			return
+		end
+		if not contactSet[from][to] then
+			contactSet[from][to] = true
+			table.insert(contacts[from], to)
+		end
+		if not contactSet[to][from] then
+			contactSet[to][from] = true
+			table.insert(contacts[to], from)
+		end
+	end
+
+	local function registerHit(from: BasePart, other: Instance)
+		if not other:IsA("BasePart") or other == from then
+			return
+		end
+		local otherPart = other :: BasePart
+		if isGroundSupport(otherPart) then
+			grounded[from] = true
+		end
+		if not otherPart.CanCollide then
+			return
+		end
+		if isStructuralNode(otherPart) then
+			addNode(otherPart)
+			if nodeSet[otherPart] then
+				addContact(from, otherPart)
+			end
+		end
+	end
+
+	-- Небольшой допуск 0.2 studs для надёжного обнаружения касания.
 	local probe = Instance.new("Part")
 	probe.Name = "StructuralSupportProbe"
 	probe:SetAttribute("Indestructible", true)
@@ -969,93 +1029,103 @@ local function checkCollapseAround(center: Vector3, scanRadius: number)
 
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	local grounded: { [BasePart]: boolean } = {}
-	local contacts: { [BasePart]: { BasePart } } = {}
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-	for _, part in ipairs(candidates) do
-		contacts[part] = {}
-		probe.Size = part.Size + Vector3.new(0.6, 0.6, 0.6)
-		probe.CFrame = part.CFrame
-		overlapParams.FilterDescendantsInstances = { part, probe }
-		local hits = Workspace:GetPartsInPart(probe, overlapParams)
-		for _, other in ipairs(hits) do
-			if other:IsA("BasePart") and other ~= part and other.CanCollide then
-				if isGroundSupport(other) then
-					grounded[part] = true
-				elseif candidateSet[other] then
-					if other.Anchored then
-						table.insert(contacts[part], other)
-					end
-				elseif other.Anchored
-					and not isPlayerCharacterPart(other)
-					and not isNpcPart(other)
-					and not isDebrisPart(other) then
-					-- Внешняя anchored-конструкция считается неподвижной опорой.
-					grounded[part] = true
-				end
-			end
+	-- BFS раскрытия графа: новые касающиеся anchored-части добавляются в очередь.
+	local discoveryIndex = 1
+	while discoveryIndex <= #nodes do
+		local node = nodes[discoveryIndex]
+		discoveryIndex += 1
+		probe.Size = node.Size + Vector3.new(0.2, 0.2, 0.2)
+		probe.CFrame = node.CFrame
+		overlapParams.FilterDescendantsInstances = { node, probe }
+		for _, other in ipairs(Workspace:GetPartsInPart(probe, overlapParams)) do
+			registerHit(node, other)
 		end
 
-		-- Короткий raycast ищет только реальный контакт снизу, а не просто пол под деталью.
-		if not grounded[part] then
-			rayParams.FilterDescendantsInstances = { part, probe }
-			local origin = part.Position - Vector3.new(0, part.Size.Y * 0.5 + 0.05, 0)
-			local hit = Workspace:Raycast(origin, Vector3.new(0, -0.35, 0), rayParams)
-			if hit then
-				local hitPart = hit.Instance
-				if hitPart:IsA("Terrain") then
-					grounded[part] = true
-				elseif hitPart:IsA("BasePart") then
-					if candidateSet[hitPart] then
-						-- Сосед-кандидат добавляется в граф, пока его собственная опора не проверена.
-						if hitPart.Anchored then
-							table.insert(contacts[part], hitPart)
-						end
-					elseif hitPart.CanCollide and (isGroundSupport(hitPart)
-						or (hitPart.Anchored
-							and not isPlayerCharacterPart(hitPart)
-							and not isNpcPart(hitPart)
-							and not isDebrisPart(hitPart))) then
-						grounded[part] = true
-					end
-				end
+		-- Terrain не возвращается GetPartsInPart, поэтому проверяем короткий контакт вниз.
+		rayParams.FilterDescendantsInstances = { node, probe }
+		local origin = node.Position - Vector3.new(0, node.Size.Y * 0.5 + 0.05, 0)
+		local hit = Workspace:Raycast(origin, Vector3.new(0, -0.3, 0), rayParams)
+		if hit then
+			if hit.Instance:IsA("Terrain") then
+				grounded[node] = true
+			else
+				registerHit(node, hit.Instance)
 			end
 		end
 	end
 	probe:Destroy()
 
-	-- Распространяем опору только по anchored-соседям, ведущим к земле.
-	local queue: { BasePart } = {}
-	for _, part in ipairs(candidates) do
-		if grounded[part] then
-			table.insert(queue, part)
+	-- Если хотя бы одна деталь компоненты касается земли, вся компонента опирается на неё.
+	local groundedQueue: { BasePart } = {}
+	for _, node in ipairs(nodes) do
+		if grounded[node] then
+			table.insert(groundedQueue, node)
 		end
 	end
-	local head = 1
-	while head <= #queue do
-		local current = queue[head]
-		head += 1
+	local groundedHead = 1
+	while groundedHead <= #groundedQueue do
+		local current = groundedQueue[groundedHead]
+		groundedHead += 1
 		for _, neighbor in ipairs(contacts[current] or {}) do
-			if neighbor.Anchored and not grounded[neighbor] then
+			if not grounded[neighbor] then
 				grounded[neighbor] = true
-				table.insert(queue, neighbor)
+				table.insert(groundedQueue, neighbor)
 			end
 		end
 	end
 
-	-- Все неподдержанные фрагменты освобождаются от welds и падают вниз.
-	for _, part in ipairs(candidates) do
-		if part.Parent and not grounded[part] then
-			for _, joint in ipairs(part:GetJoints()) do
-				joint:Destroy()
+	-- Отделяем каждую неподдержанную компоненту и освобождаем её целиком.
+	local visited: { [BasePart]: boolean } = {}
+	for _, node in ipairs(nodes) do
+		if releaseCandidate[node] and node.Anchored and not grounded[node] and not visited[node] then
+			local group: { BasePart } = {}
+			local groupSet: { [BasePart]: boolean } = {}
+			local groupQueue: { BasePart } = { node }
+			visited[node] = true
+			local groupHead = 1
+			while groupHead <= #groupQueue do
+				local current = groupQueue[groupHead]
+				groupHead += 1
+				table.insert(group, current)
+				groupSet[current] = true
+				for _, neighbor in ipairs(contacts[current] or {}) do
+					if releaseCandidate[neighbor]
+						and neighbor.Anchored
+						and not grounded[neighbor]
+						and not visited[neighbor] then
+						visited[neighbor] = true
+						table.insert(groupQueue, neighbor)
+					end
+				end
 			end
-			part.Anchored = false
-			part.CanCollide = true
-			part.CanTouch = true
-			part.CollisionGroup = STRUCTURE_GROUP
-			part:ApplyImpulse(Vector3.new(0, -math.max(2, part:GetMass() * 4), 0))
+
+			-- Внутренние welds сохраняем, внешние anchored-связи удаляем.
+			for _, part in ipairs(group) do
+				for _, joint in ipairs(part:GetJoints()) do
+					local other = joint.Part0 == part and joint.Part1 or joint.Part0
+					if not other or not groupSet[other] then
+						joint:Destroy()
+					end
+				end
+			end
+
+			local fallState = { Broken = false }
+			for _, part in ipairs(group) do
+				if part.Parent then
+					part.Anchored = false
+					part.CanCollide = true
+					part.CanTouch = true
+					part.CollisionGroup = STRUCTURE_GROUP
+					bindFallingBreak(part, fallState)
+					if part == group[1] then
+						-- Один импульс на сборку, чтобы сваренные части не ускорялись многократно.
+						part:ApplyImpulse(Vector3.new(0, -math.max(2, part.AssemblyMass * 4), 0))
+					end
+				end
+			end
 		end
 	end
 end
@@ -1101,7 +1171,12 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		end
 	end
 
-	if #hitParts == 0 then return 0 end
+	if #hitParts == 0 then
+		if blast then
+			checkCollapseAround(hitPosition, math.max(12, radius * 2))
+		end
+		return 0
+	end
 
 	local totalScrapBudget = blast and 26 or 10
 	local glassShardsRemaining = math.random(GLASS_SHARDS_MIN_PER_HIT, GLASS_SHARDS_MAX_PER_HIT)

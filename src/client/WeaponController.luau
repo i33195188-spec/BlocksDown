@@ -3,6 +3,7 @@
 -- Сервер самостоятельно выполняет raycast и проверяет все разрушения.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -21,6 +22,8 @@ local selected = 1
 local triggerHeld = false
 local lastUsed = {}
 local weapons = nil
+local hud = nil
+local targetUpdateElapsed = 0
 
 local KEY_TO_SLOT = {
 	[Enum.KeyCode.One] = 1,
@@ -39,6 +42,64 @@ local function getAimHit(camera, range)
 	end
 	params.FilterDescendantsInstances = ignored
 	return workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * range, params)
+end
+
+
+local function isDestructibleAimPart(part)
+	if not part or not part:IsA("BasePart") then
+		return false
+	end
+	if part:IsA("SpawnLocation") or part.Material == Enum.Material.Basalt then
+		return false
+	end
+	if part.Size.X > 60 and part.Size.Z > 60 and part.Size.Y <= 4
+		and part.Position.Y - part.Size.Y * 0.5 <= 2 then
+		return false
+	end
+
+	local current = part
+	while current do
+		if current:GetAttribute("Indestructible")
+			or current:GetAttribute("Npc")
+			or current:GetAttribute("NpcSpawnPosition") then
+			return false
+		end
+		if current:IsA("Model") and Players:GetPlayerFromCharacter(current) then
+			return false
+		end
+		local currentName = current.Name
+		local normalizedName = string.lower(currentName)
+		if string.find(normalizedName, "basalt", 1, true)
+			or string.find(normalizedName, "базальт", 1, true)
+			or string.find(currentName, "Базальт", 1, true) then
+			return false
+		end
+		current = current.Parent
+	end
+
+	local partName = string.lower(part.Name)
+	return partName ~= "glassshard"
+		and partName ~= "voxelscrap"
+		and partName ~= "voxeldebris"
+		and partName ~= "debris"
+end
+
+
+local function updateCrosshairTarget()
+	if not hud or not hud.setCrosshairTargeting then
+		return
+	end
+	local definition = weapons and weapons[selected]
+	local canAim = enabled and definition
+		and (definition.Kind == "Melee" or definition.Kind == "Burner")
+	if not canAim then
+		hud.setCrosshairTargeting(false)
+		return
+	end
+
+	local camera = workspace.CurrentCamera
+	local hit = camera and getAimHit(camera, definition.Range) or nil
+	hud.setCrosshairTargeting(hit ~= nil and isDestructibleAimPart(hit.Instance))
 end
 
 
@@ -85,6 +146,9 @@ local function useWeapon(altClick)
 
 	actionRemote:FireServer(payload)
 	ViewModel.playAction(selected)
+	if hud and hud.pulseCrosshair then
+		hud.pulseCrosshair()
+	end
 
 	if cameraController and definition.Kind == "Melee" then
 		cameraController.addShake(0.45, 0.18)
@@ -96,6 +160,7 @@ function WeaponController.create(dependencies)
 	player = dependencies.player
 	settings = dependencies.settings
 	cameraController = dependencies.camera
+	hud = dependencies.hud
 	weapons = require(ReplicatedStorage.Shared.Weapons)
 
 	ViewModel.initialize(player)
@@ -155,6 +220,9 @@ function WeaponController.create(dependencies)
 					Quality = settings and settings.DebrisQuality or "Medium",
 				})
 			end
+			if hud and hud.pulseCrosshair then
+				hud.pulseCrosshair()
+			end
 			local definition = weapons and weapons[selected]
 			if definition and definition.Kind == "C4" then
 				ViewModel.playAction(selected)
@@ -189,9 +257,17 @@ function WeaponController.create(dependencies)
 		hotbar.select(nextSlot)
 	end)
 
-	-- Горелка работает как непрерывный поток, остальные инструменты — по клику.
-	RunService.Heartbeat:Connect(function()
-		if enabled and triggerHeld and selected == 3 then
+	-- Горелка работает как непрерывный поток, прицел обновляет aim не чаще 12 раз в секунду.
+	RunService.Heartbeat:Connect(function(deltaTime)
+		if not enabled then
+			return
+		end
+		targetUpdateElapsed += deltaTime
+		if targetUpdateElapsed >= 0.08 then
+			targetUpdateElapsed = 0
+			updateCrosshairTarget()
+		end
+		if triggerHeld and selected == 3 then
 			useWeapon(false)
 		end
 	end)
@@ -200,6 +276,9 @@ function WeaponController.create(dependencies)
 		setEnabled = function(value)
 			enabled = value
 			triggerHeld = false
+			if not value and hud and hud.setCrosshairTargeting then
+				hud.setCrosshairTargeting(false)
+			end
 			hotbar.setVisible(value)
 			ViewModel.setEnabled(value)
 			if value then

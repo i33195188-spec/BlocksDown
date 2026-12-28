@@ -21,14 +21,18 @@ end)
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 end)
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Crosshair, false)
+end)
 
 CameraController.initialize(player, settings)
+local gameHud = GameHud.create(player)
 local weaponController = WeaponController.create({
 	player = player,
 	settings = settings,
 	camera = CameraController,
+	hud = gameHud,
 })
-local gameHud = GameHud.create(player)
 local movementController = MovementController.create({
 	player = player,
 	settings = settings,

@@ -2,6 +2,7 @@
 
 local Theme = require(script.Parent.Theme)
 local AchievementsWindow = require(script.Parent.AchievementsWindow)
+local Crosshair = require(script.Parent.Crosshair)
 
 local GameHud = {}
 
@@ -16,6 +17,7 @@ function GameHud.create(player)
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
+	local crosshair = Crosshair.create(playerGui)
 	local handlers = {}
 	local inGame = false
 
@@ -146,6 +148,7 @@ function GameHud.create(player)
 		topRight.Visible = inGame
 		hints.Visible = inGame
 		fuelFrame.Visible = inGame
+		crosshair.setVisible(inGame)
 		if not inGame then
 			achievementsWindow.close()
 		end
@@ -156,6 +159,12 @@ function GameHud.create(player)
 		fuelFill.BackgroundColor3 = value <= 25 and Color3.fromRGB(235, 85, 55) or Theme.Colors.Accent
 		fuelLabel.Text = string.format("ТОПЛИВО ДЖЕТПАКА: %.0f%%", value)
 		fuelLabel.TextColor3 = value <= 25 and Color3.fromRGB(235, 85, 55) or Theme.Colors.Accent
+	end
+	function api.setCrosshairTargeting(active)
+		crosshair.setTargeting(active)
+	end
+	function api.pulseCrosshair()
+		crosshair.pulse()
 	end
 	function api.handleEscape()
 		return achievementsWindow.handleEscape()
