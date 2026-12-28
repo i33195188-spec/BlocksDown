@@ -96,8 +96,10 @@ function Hotbar.create(playerGui, onSelect)
 		numberLabel.Size = UDim2.fromOffset(22, 16)
 		numberLabel.Parent = slot
 
-		local nameLabel = Theme.createWrappedLabel(definition.Name, 10, Theme.Colors.TextMuted, SLOT_WIDTH - 8, 25)
+		local nameLabel = Theme.createWrappedLabel(definition.Name, 9, Theme.Colors.TextMuted, SLOT_WIDTH - 4, 25)
 		nameLabel.Position = UDim2.fromOffset(2, 38)
+		nameLabel.TextWrapped = false
+		nameLabel.TextScaled = true
 		nameLabel.TextXAlignment = Enum.TextXAlignment.Center
 		nameLabel.TextYAlignment = Enum.TextYAlignment.Bottom
 		nameLabel.Parent = slot
