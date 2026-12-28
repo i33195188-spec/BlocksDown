@@ -416,6 +416,15 @@ function ViewModel.setEnabled(value)
 end
 
 
+-- Погодный режим временно убирает weapon в сторону, не меняя выбранный слот.
+function ViewModel.setWeatherMode(value)
+	if not currentModel then
+		return
+	end
+	currentModel.Parent = enabled and not value and camera or nil
+end
+
+
 function ViewModel.setWeapon(index)
 	currentIndex = math.clamp(index, 1, 5)
 	if enabled then

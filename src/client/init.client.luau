@@ -14,7 +14,7 @@ local settings = require(ReplicatedStorage.Shared.Settings)
 
 local player = Players.LocalPlayer
 
--- Стандартный рюкзак Roblox заменён кастомным хотбаром из 4 слотов.
+-- Стандартный рюкзак Roblox заменён хотбаром из 5 слотов и отдельной панелью погоды.
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 end)

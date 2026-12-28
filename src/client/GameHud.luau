@@ -81,7 +81,7 @@ function GameHud.create(player)
 	hintsTitle.Parent = hints
 
 	local hintRows = {
-		{ { "1–4", "Оружие" }, { "SPACE", "Джетпак" } },
+		{ { "1–5", "Оружие" }, { "SPACE", "Джетпак" } },
 		{ { "ЛКМ", "Действие" }, { "C", "Время 0.25x" } },
 		{ { "ПКМ/F", "C4" }, { "V", "Стоп времени" } },
 		{ { "SHIFT", "Бег" }, { "TAB", "Курсор" } },

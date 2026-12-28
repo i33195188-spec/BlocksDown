@@ -9,6 +9,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Hotbar = require(script.Parent.Hotbar)
 local ViewModel = require(script.Parent.ViewModel)
+local WeatherHotbar = require(script.Parent.WeatherHotbar)
+local WeatherEffects = require(script.Parent.WeatherEffects)
 
 local WeaponController = {}
 
@@ -16,6 +18,9 @@ local player = nil
 local settings = nil
 local cameraController = nil
 local hotbar = nil
+local weatherHotbar = nil
+local weatherEffects = nil
+local weatherActive = false
 local actionRemote = nil
 local enabled = false
 local selected = 1
@@ -91,15 +96,16 @@ local function updateCrosshairTarget()
 		return
 	end
 	local definition = weapons and weapons[selected]
-	local canAim = enabled and definition
-		and (definition.Kind == "Melee" or definition.Kind == "Burner" or definition.Kind == "Rocket")
+	local canAim = enabled and (weatherActive or (definition
+		and (definition.Kind == "Melee" or definition.Kind == "Burner" or definition.Kind == "Rocket")))
 	if not canAim then
 		hud.setCrosshairTargeting(false)
 		return
 	end
 
 	local camera = workspace.CurrentCamera
-	local hit = camera and getAimHit(camera, definition.Range) or nil
+	local range = weatherActive and 120 or (definition and definition.Range or 10)
+	local hit = camera and getAimHit(camera, range) or nil
 	hud.setCrosshairTargeting(hit ~= nil and isDestructibleAimPart(hit.Instance))
 end
 
@@ -111,6 +117,25 @@ local function useWeapon(altClick)
 	local definition = weapons[selected]
 	local camera = workspace.CurrentCamera
 	if not definition or not camera then
+		return
+	end
+
+	if weatherActive then
+		local now = os.clock()
+		if lastUsed.weather and now - lastUsed.weather < 1 then
+			return
+		end
+		-- Клиентская проверка только убирает пустые выстрелы; сервер выполняет свой raycast.
+		local hit = getAimHit(camera, 120)
+		if not hit or not weatherEffects then
+			return
+		end
+		if weatherEffects.strike(camera.CFrame.LookVector) then
+			lastUsed.weather = now
+			if hud and hud.pulseCrosshair then
+				hud.pulseCrosshair()
+			end
+		end
 		return
 	end
 
@@ -157,6 +182,19 @@ local function useWeapon(altClick)
 end
 
 
+local function setWeatherMode(value)
+	weatherActive = value == true
+	triggerHeld = false
+	if weatherHotbar then
+		weatherHotbar.setActive(weatherActive)
+	end
+	ViewModel.setWeatherMode(weatherActive)
+	if weatherActive and hud and hud.setCrosshairTargeting then
+		hud.setCrosshairTargeting(false)
+	end
+end
+
+
 function WeaponController.create(dependencies)
 	player = dependencies.player
 	settings = dependencies.settings
@@ -165,7 +203,11 @@ function WeaponController.create(dependencies)
 	weapons = require(ReplicatedStorage.Shared.Weapons)
 
 	ViewModel.initialize(player)
-	hotbar = Hotbar.create(player:WaitForChild("PlayerGui"), function(index)
+	weatherEffects = WeatherEffects.create(player, cameraController)
+	local playerGui = player:WaitForChild("PlayerGui")
+	weatherHotbar = WeatherHotbar.create(playerGui, setWeatherMode)
+	hotbar = Hotbar.create(playerGui, function(index)
+		setWeatherMode(false)
 		selected = index
 		ViewModel.setWeapon(index)
 	end)
@@ -234,6 +276,10 @@ function WeaponController.create(dependencies)
 		if gameProcessed then
 			return
 		end
+		if input.KeyCode == Enum.KeyCode.Six then
+			setWeatherMode(not weatherActive)
+			return
+		end
 		local slot = KEY_TO_SLOT[input.KeyCode]
 		if slot then
 			hotbar.select(slot)
@@ -253,6 +299,7 @@ function WeaponController.create(dependencies)
 		if not enabled or input.UserInputType ~= Enum.UserInputType.MouseWheel then
 			return
 		end
+		setWeatherMode(false)
 		local direction = input.Position.Z > 0 and -1 or 1
 		local nextSlot = ((selected - 1 + direction) % #weapons) + 1
 		hotbar.select(nextSlot)
@@ -268,23 +315,28 @@ function WeaponController.create(dependencies)
 			targetUpdateElapsed = 0
 			updateCrosshairTarget()
 		end
-		if triggerHeld and selected == 3 then
+		if triggerHeld and not weatherActive and selected == 3 then
 			useWeapon(false)
 		end
 	end)
 
 	return {
 		setEnabled = function(value)
-			enabled = value
+			enabled = value == true
 			triggerHeld = false
-			if not value and hud and hud.setCrosshairTargeting then
+			setWeatherMode(false)
+			if not enabled and hud and hud.setCrosshairTargeting then
 				hud.setCrosshairTargeting(false)
 			end
-			hotbar.setVisible(value)
-			ViewModel.setEnabled(value)
-			if value then
+			hotbar.setVisible(enabled)
+			weatherHotbar.setVisible(enabled)
+			ViewModel.setEnabled(enabled)
+			if enabled then
 				ViewModel.setWeapon(selected)
 			end
+		end,
+		isWeatherActive = function()
+			return weatherActive
 		end,
 	}
 end

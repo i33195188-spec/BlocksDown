@@ -319,7 +319,7 @@ local function bindExplosiveBarrel(part: BasePart)
 		if part.Parent then
 			part:Destroy()
 		end
-		local broken = VoxelDestruction.Destroy(pos, 6.5, 80, true)
+		local broken = VoxelDestruction.Destroy(pos, 8.5, 80, true)
 		if broken > 0 and _G.AddDamageScore then
 			_G.AddDamageScore(broken * 110)
 		end
@@ -1211,7 +1211,8 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	end
 
 	if blast then
-		local pushRadius = radius * 2.2
+		-- Ударная волна крупных взрывов отбрасывает обломки на 25–30 студов.
+		local pushRadius = math.clamp(radius * 2.8, 25, 30)
 		for _, obj in ipairs(Workspace:GetPartBoundsInRadius(hitPosition, pushRadius)) do
 			if obj:IsA("BasePart") and not obj.Anchored and not isProtectedWorldObject(obj) and obj.CollisionGroup ~= PLAYER_GROUP then
 				local diff = obj.Position - hitPosition

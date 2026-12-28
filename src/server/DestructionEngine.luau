@@ -50,7 +50,8 @@ local DestructionEngine = {}
 local actionRemote = nil
 local explosionRemote = nil
 local TriggerExplosion = nil
-local C4_EXPLOSION_RADIUS = 8
+local C4_EXPLOSION_RADIUS = 9.5
+local BARREL_EXPLOSION_RADIUS = 8.5
 local EXPLOSION_IMPULSE_MULTIPLIER = 2.2
 local EXPLOSION_LIFT_IMPULSE = 3
 local chargesByPlayer = {}
@@ -142,6 +143,63 @@ local function spawnFlame(position)
 end
 
 
+-- Настоящий огонь с светом и искрами; запись в fires обеспечивает тушение огнетушителем.
+local function spawnPersistentFire(position, lifetime)
+	for index = #fires, 1, -1 do
+		if not fires[index].Part.Parent then
+			table.remove(fires, index)
+		end
+	end
+
+	local anchor = Instance.new("Part")
+	anchor.Name = "VoxelFire"
+	anchor.Size = Vector3.new(0.4, 0.4, 0.4)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CFrame = CFrame.new(position)
+	anchor.Parent = workspace
+
+	local fire = Instance.new("Fire")
+	fire.Name = "PersistentFire"
+	fire.Size = 4
+	fire.Parent = anchor
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 120, 25)
+	light.Brightness = 3
+	light.Range = 12
+	light.CFrame = CFrame.new(0, 0.5, 0)
+	light.Parent = anchor
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 225, 110), Color3.fromRGB(235, 75, 20))
+	sparks.Lifetime = NumberRange.new(0.3, 0.7)
+	sparks.Rate = 18
+	sparks.Speed = NumberRange.new(2, 5)
+	sparks.SpreadAngle = Vector2.new(35, 35)
+	sparks.LightEmission = 1
+	sparks.Parent = anchor
+
+	local duration = math.clamp(tonumber(lifetime) or 9, 1, 30)
+	local entry = { Part = anchor, Position = position, ExpiresAt = os.clock() + duration }
+	table.insert(fires, entry)
+	task.delay(duration, function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+		for index = #fires, 1, -1 do
+			if fires[index] == entry then
+				table.remove(fires, index)
+			end
+		end
+	end)
+	return anchor
+end
+
+
 local EXPLOSIVE_KINDS = {
 	Rocket = true,
 	C4 = true,
@@ -164,6 +222,7 @@ local DESTRUCTION_FORCE = {
 	Barrel = 80,
 	ExplosiveBarrel = 80,
 	Explosion = 80,
+	Lightning = 65,
 	Extinguisher = 10,
 	Planks = 10,
 }
@@ -220,7 +279,7 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 	if barrelRoot and directBarrelHit and detonateBarrel then
 		return detonateBarrel(barrelRoot, player, kind)
 	end
-	if detonateBarrelsInRadius then
+	if detonateBarrelsInRadius and kind ~= "Lightning" then
 		detonateBarrelsInRadius(position, radius, player)
 	end
 
@@ -339,12 +398,30 @@ local function isExplosionProtectedPart(part, allowFloorBreak)
 end
 
 
+local function playLoadedSound(sound, owner)
+	local function play()
+		if owner.Parent and not sound.IsPlaying then
+			pcall(function()
+				sound:Play()
+			end)
+		end
+	end
+	if sound.IsLoaded then
+		play()
+	else
+		sound.Loaded:Once(play)
+	end
+end
+
+
 local function spawnExplosionVisual(position, radius)
+	local isMajorExplosion = radius >= 8
+
 	-- Короткая яркая вспышка ровно на 0.15 секунды.
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 190, 70)
-	light.Brightness = 8
-	light.Range = 30
+	light.Brightness = isMajorExplosion and 14 or 8
+	light.Range = isMajorExplosion and 60 or 30
 	light.CFrame = CFrame.new(position)
 	light.Parent = workspace
 	task.delay(0.15, function()
@@ -353,26 +430,27 @@ local function spawnExplosionVisual(position, radius)
 		end
 	end)
 
-	-- Прозрачная сфера расширяется через TweenService.
+	-- Быстрая сфера ударной волны: 2 → 45 студов и 0.3 → 1 прозрачность.
 	local sphere = Instance.new("Part")
 	sphere.Name = "ExplosionShockwave"
 	sphere.Shape = Enum.PartType.Ball
-	sphere.Size = Vector3.new(1, 1, 1)
-	sphere.Color = Color3.fromRGB(245, 175, 25)
+	sphere.Size = Vector3.new(2, 2, 2)
+	sphere.Color = Color3.fromRGB(255, 165, 0)
 	sphere.Material = Enum.Material.Neon
-	sphere.Transparency = 0.55
+	sphere.Transparency = 0.3
 	sphere.Anchored = true
 	sphere.CanCollide = false
 	sphere.CanQuery = false
 	sphere.CanTouch = false
 	sphere.CFrame = CFrame.new(position)
 	sphere.Parent = workspace
-	local tween = TweenService:Create(sphere, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(radius * 2, radius * 2, radius * 2),
+	local targetSize = isMajorExplosion and 45 or math.max(2, radius * 2)
+	local tween = TweenService:Create(sphere, TweenInfo.new(isMajorExplosion and 0.45 or 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(targetSize, targetSize, targetSize),
 		Transparency = 1,
 	})
 	tween:Play()
-	task.delay(0.6, function()
+	task.delay(0.7, function()
 		if sphere.Parent then
 			sphere:Destroy()
 		end
@@ -416,7 +494,28 @@ local function spawnExplosionVisual(position, radius)
 	sparks.LightEmission = 1
 	sparks.Parent = anchor
 
-	task.delay(2, function()
+	if isMajorExplosion then
+		-- Два проверенных ID дают громкий взрыв с низким басовым слоем.
+		local bass = Instance.new("Sound")
+		bass.Name = "ExplosionBass"
+		bass.SoundId = "rbxassetid://5801257793"
+		bass.Volume = 1
+		bass.PlaybackSpeed = 0.65
+		bass.RollOffMaxDistance = 200
+		bass.Parent = anchor
+		playLoadedSound(bass, anchor)
+
+		local crack = Instance.new("Sound")
+		crack.Name = "ExplosionCrack"
+		crack.SoundId = "rbxassetid://421058925"
+		crack.Volume = 0.75
+		crack.PlaybackSpeed = 0.55
+		crack.RollOffMaxDistance = 200
+		crack.Parent = anchor
+		playLoadedSound(crack, anchor)
+	end
+
+	task.delay(isMajorExplosion and 4 or 2, function()
 		if anchor.Parent then
 			anchor:Destroy()
 		end
@@ -441,7 +540,8 @@ TriggerExplosion = function(position, radius)
 		end
 	end
 	overlap.FilterDescendantsInstances = ignoredCharacters
-	local pushRadius = radius * 2.5
+	local isMajorExplosion = radius >= 8
+	local pushRadius = isMajorExplosion and math.clamp(radius * 2.8, 25, 30) or radius * 2.5
 	local parts = workspace:GetPartBoundsInRadius(position, pushRadius, overlap)
 	for _, part in ipairs(parts) do
 		if not part.Anchored and not isExplosionProtectedPart(part) then
@@ -456,15 +556,19 @@ TriggerExplosion = function(position, radius)
 		end
 	end
 
-	-- Тряска камеры для игроков в радиусе 40 studs.
+	-- Крупные взрывы трясут камеру на расстоянии до 60 studs.
 	local remote = getExplosionRemote()
+	local shakeRadius = isMajorExplosion and 60 or 40
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
 		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
 		if root and root:IsA("BasePart") then
 			local distance = (root.Position - position).Magnitude
-			if distance <= 40 then
-				local strength = math.clamp(1 - distance / 40, 0.15, 1)
+			if distance <= shakeRadius then
+				local strength = math.clamp(1 - distance / shakeRadius, 0.08, 1)
+				if isMajorExplosion then
+					strength = math.clamp(strength * 1.35, 0.1, 1.5)
+				end
 				remote:FireClient(player, position, strength)
 			end
 		end
@@ -472,6 +576,47 @@ TriggerExplosion = function(position, radius)
 end
 
 DestructionEngine.TriggerExplosion = TriggerExplosion
+
+
+-- Публичные серверные примитивы для погодных эффектов и других инструментов.
+DestructionEngine.DestroyAt = function(position, radius, quality, part, kind, surfaceNormal, player, allowFloorBreak)
+	return destroyAt(position, radius, normalizeQuality(quality), part, kind, true, surfaceNormal, player, allowFloorBreak)
+end
+
+
+DestructionEngine.SpawnPersistentFire = spawnPersistentFire
+
+
+DestructionEngine.PlaySound = function(position, soundId, volume, playbackSpeed, lifetime)
+	if typeof(position) ~= "Vector3" or type(soundId) ~= "string" then
+		return nil
+	end
+	local anchor = Instance.new("Part")
+	anchor.Name = "VoxelSound"
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CFrame = CFrame.new(position)
+	anchor.Parent = workspace
+
+	local sound = Instance.new("Sound")
+	sound.SoundId = soundId
+	sound.Volume = math.clamp(tonumber(volume) or 1, 0, 10)
+	sound.PlaybackSpeed = math.clamp(tonumber(playbackSpeed) or 1, 0.1, 5)
+	sound.RollOffMaxDistance = 200
+	sound.Parent = anchor
+	playLoadedSound(sound, anchor)
+
+	task.delay(math.clamp(tonumber(lifetime) or 4, 0.5, 15), function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+	end)
+	return anchor
+end
 
 
 local GROUND_SLAM_RADIUS = 3.5
@@ -613,7 +758,7 @@ detonateBarrel = function(rootPart, player, sourceKind)
 		rootPart:Destroy()
 	end
 
-	local broken = destroyAt(position, 6.5, "High", nil, "Barrel", false, nil, player)
+	local broken = destroyAt(position, BARREL_EXPLOSION_RADIUS, "High", nil, "Barrel", false, nil, player)
 	if player and broken > 0 then
 		if sourceKind == "Melee" then
 			AchievementManager.record(player, "MeleeHit", 1)
@@ -1033,7 +1178,7 @@ local function throwExplosive(player, origin, direction, hit, definition, qualit
 end
 
 
-local ROCKET_EXPLOSION_RADIUS = 8
+local ROCKET_EXPLOSION_RADIUS = 10.5
 
 
 local function detonateRocket(position, hitPart, player, quality)
@@ -1300,13 +1445,13 @@ local function handleExplosion(explosion)
 			positionConnection:Disconnect()
 		end
 
-		local radius = 6.5
+		local radius = BARREL_EXPLOSION_RADIUS
 		local success, blastRadius = pcall(function()
 			return explosion.BlastRadius
 		end)
 		local numericBlastRadius = success and tonumber(blastRadius) or nil
 		if numericBlastRadius then
-			radius = math.clamp(numericBlastRadius, 6, 7)
+			radius = math.clamp(numericBlastRadius, 8, 9)
 		end
 		local player = nil
 		local playerUserId = explosion:GetAttribute("PlayerUserId")
