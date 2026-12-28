@@ -19,6 +19,7 @@ local MIN_REMAINING_SIZE = 0.2
 local MAX_GRID_CELLS = 180
 local MAX_ACTIVE_CHUNKS = 450
 local MAX_GLASS_SHARDS = 400
+local GLASS_SHARDS_PER_HIT = 5
 
 local MATERIAL_PHYSICS: { [Enum.Material]: PhysicalProperties } = {
 	[Enum.Material.Wood] = PhysicalProperties.new(0.65, 0.60, 0.15, 1.0, 0.5),
@@ -198,34 +199,104 @@ local function applyPhysicalProperties(part: BasePart)
 	part.CustomPhysicalProperties = MATERIAL_PHYSICS[part.Material] or PhysicalProperties.new(1.6, 0.75, 0.06, 1.0, 0.5)
 end
 
+local barrelExplodedHandler = nil
+
+function VoxelDestruction.setBarrelExplodedHandler(handler)
+	barrelExplodedHandler = type(handler) == "function" and handler or nil
+end
+
+local function isBarrelName(value: string): boolean
+	local normalized = normalizeProtectedText(string.lower(value))
+	return string.find(normalized, "barrel", 1, true) ~= nil
+		or string.find(normalized, "бочк", 1, true) ~= nil
+end
+
+local function getBarrelModel(part: BasePart): Model?
+	local current = part.Parent
+	while current do
+		if current:IsA("Model") and isBarrelName(current.Name) then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function isBarrelPart(part: BasePart): boolean
+	if part:GetAttribute("ExplosiveBarrel") or isBarrelName(part.Name) then
+		return true
+	end
+	local current = part.Parent
+	while current do
+		if isBarrelName(current.Name) then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function getBarrelRootPart(part: BasePart): BasePart
+	local model = getBarrelModel(part)
+	if not model then
+		return part
+	end
+	local primary = model.PrimaryPart
+	if primary and primary:IsA("BasePart") then
+		return primary
+	end
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			return descendant
+		end
+	end
+	return part
+end
+
 local function bindExplosiveBarrel(part: BasePart)
-	local low = string.lower(part.Name)
-	if not (string.find(low, "barrel") or string.find(low, "бочк") or part:GetAttribute("ExplosiveBarrel")) then
+	if not isBarrelPart(part) then
 		return
 	end
-	if part:GetAttribute("BarrelBound") then return end
+	local rootPart = getBarrelRootPart(part)
+	if rootPart ~= part then
+		return
+	end
+	local model = getBarrelModel(part)
+	local root = model or part
+	if root:GetAttribute("BarrelBound") then
+		return
+	end
+	root:SetAttribute("BarrelBound", true)
 	part:SetAttribute("BarrelBound", true)
 
 	local detonated = false
-	local function boom()
-		if detonated or not part.Parent or isProtectedWorldObject(part) then return end
+	local function boom(sourcePart)
+		if detonated or not part.Parent or isProtectedWorldObject(part) then
+			return
+		end
 		detonated = true
 		local pos = part.Position
-		part:Destroy()
+		if type(barrelExplodedHandler) == "function" then
+			local success = pcall(barrelExplodedHandler, part, pos, sourcePart)
+			if success then
+				return
+			end
+		end
+		if part.Parent then
+			part:Destroy()
+		end
 		local broken = VoxelDestruction.Destroy(pos, 6.5, 80, true)
 		if broken > 0 and _G.AddDamageScore then
 			_G.AddDamageScore(broken * 110)
 		end
 	end
 
-	part.AncestryChanged:Connect(function(_, newParent)
-		if not newParent then boom() end
-	end)
-
 	part.Touched:Connect(function(other)
-		if not other or not other.CanCollide then return end
+		if not other or not other.CanCollide then
+			return
+		end
 		if part.AssemblyLinearVelocity.Magnitude > 18 or other.AssemblyLinearVelocity.Magnitude > 22 then
-			boom()
+			boom(other)
 		end
 	end)
 end
@@ -408,21 +479,26 @@ local function findOpenAirDirection(hitPos: Vector3): Vector3
 
 	return chosenDir.Unit
 end
--- ServerScriptService -> ModuleScript "VoxelDestruction" (Часть 2/2)
-local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?)
+-- Серверный модуль: прозрачные материалы тоже считаются стеклом.
+local function isGlassPart(part: BasePart): boolean
+	return part.Material == Enum.Material.Glass or part.Transparency > 0.2
+end
+
+local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?, shardBudget: number?)
 	local outNormal = (surfaceNormal and surfaceNormal.Magnitude > 0.1) and surfaceNormal.Unit or findOpenAirDirection(hitPos)
 	local size = glassPart.Size
-	local exactThickness = math.min(size.X, size.Y, size.Z)
+	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
 	local glassAnchor = glassPart:GetClosestPointOnSurface(hitPos)
-	local count = math.max(14, math.min(24, math.floor(holeRadius * 10)))
+	-- Ровно пять крупных осколков вместо десятков мелких частиц.
+	local count = math.max(0, math.min(GLASS_SHARDS_PER_HIT, shardBudget or GLASS_SHARDS_PER_HIT))
 
 	for _ = 1, count do
 		local tri = Instance.new("WedgePart")
 		tri.Name = "GlassShard"
 		tri:SetAttribute("IsDebrisShard", true)
 
-		local triA = 0.22 + math.random() * 0.45
-		local triB = 0.22 + math.random() * 0.45
+		local triA = 0.45 + math.random() * 0.55
+		local triB = 0.45 + math.random() * 0.55
 		tri.Size = Vector3.new(exactThickness, triA, triB)
 
 		local rndOffset = Vector3.new(
@@ -452,10 +528,11 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 
 		scheduleDebrisLifecycle(tri)
 	end
+	return count
 end
 
 local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, budgetCount: number?)
-	if srcPart.Material == Enum.Material.Glass then
+	if isGlassPart(srcPart) then
 		spawnTriangleGlassShardsInHole(srcPart, hitPos, radius, surfaceNormal)
 		return
 	end
@@ -526,21 +603,26 @@ local function isWedgeShape(part: BasePart): boolean
 	return false
 end
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?)
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, shardBudget: number?)
 	if isProtectedWorldObject(part) then
-		return
+		return 0
 	end
+	local isGlass = isGlassPart(part)
+	local effectiveRadius = isExplosion and (radius * 0.92) or (radius * 0.78)
+	if isGlass then
+		-- Стекло не проходит voxel-grid: иначе появлялись бы дополнительные WedgePart.
+		local spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, shardBudget)
+		part:Destroy()
+		return spawned
+	end
+
 	local cf = part.CFrame
 	local size = part.Size
 	local half = size * 0.5
 	local localHit = cf:PointToObjectSpace(hitPos)
 	local isWedge = isWedgeShape(part)
-	local isGlass = (part.Material == Enum.Material.Glass)
-
-	local effectiveRadius = isExplosion and (radius * 0.92) or (radius * 0.78)
-
 	local wasAnchored = part.Anchored
-	local cellStep = isGlass and 0.45 or VOXEL_SIZE
+	local cellStep = VOXEL_SIZE
 	local voxX = math.min(cellStep, size.X)
 	local voxY = math.min(cellStep, size.Y)
 	local voxZ = math.min(cellStep, size.Z)
@@ -846,6 +928,7 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 
 	spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget)
 	part:Destroy()
+	return 0
 end
 
 local function bindFallingCollisionBreak(cluster: { BasePart })
@@ -1011,7 +1094,7 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		local onlyGlass = true
 		for _, p in ipairs(hitParts) do
 			firstColor = p.Color
-			if p.Material ~= Enum.Material.Glass then
+			if not isGlassPart(p) then
 				onlyGlass = false
 			end
 		end
@@ -1036,11 +1119,17 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	if #hitParts == 0 then return 0 end
 
 	local totalScrapBudget = blast and 26 or 10
+	local glassShardsRemaining = GLASS_SHARDS_PER_HIT
 
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
-			if part.Material == Enum.Material.Glass then
-				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0)
+			if isGlassPart(part) then
+				if glassShardsRemaining > 0 then
+					local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining) or 0
+					glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
+				else
+					part:Destroy()
+				end
 			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 then
 				part:Destroy()
 			else
@@ -1054,5 +1143,14 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 	checkCollapseAround(hitPosition, math.max(24, radius * 5))
 	return #hitParts
 end
+
+VoxelDestruction.GetBarrelRoot = function(part: BasePart): BasePart?
+	if not isBarrelPart(part) then
+		return nil
+	end
+	return getBarrelRootPart(part)
+end
+
+VoxelDestruction.IsProtected = isProtectedWorldObject
 
 return VoxelDestruction

@@ -8,11 +8,6 @@ local Theme = require(script.Parent.Theme)
 
 local AchievementsWindow = {}
 
-local achievementsById = {}
-for _, achievement in ipairs(AchievementsData.Achievements) do
-	achievementsById[achievement.Id] = achievement
-end
-
 
 function AchievementsWindow.create(parent, onClose)
 	local window = nil
@@ -61,8 +56,7 @@ function AchievementsWindow.create(parent, onClose)
 	local notified = {}
 	local unlockedCount = 0
 	local requestId = 0
-	local notificationQueue = {}
-	local notificationBusy = false
+	local toastSlots = {}
 
 	local function ensureRemotes()
 		if remotes then
@@ -167,12 +161,19 @@ function AchievementsWindow.create(parent, onClose)
 		end)
 	end
 
-	local function processNotificationQueue()
-		if notificationBusy or #notificationQueue == 0 then
-			return
+	local function acquireToastSlot()
+		for slot = 1, 8 do
+			if not toastSlots[slot] then
+				toastSlots[slot] = true
+				return slot
+			end
 		end
-		notificationBusy = true
-		local achievement = table.remove(notificationQueue, 1)
+		return 8
+	end
+
+
+	local function showNotification(achievement)
+		local slot = acquireToastSlot()
 		local notification = Instance.new("Frame")
 		notification.BackgroundColor3 = Color3.fromRGB(70, 55, 20)
 		notification.BackgroundTransparency = 0.08
@@ -199,29 +200,37 @@ function AchievementsWindow.create(parent, onClose)
 		description.Size = UDim2.fromOffset(460, 18)
 		description.Parent = notification
 
-		Theme.playUiSound("Click", 0.28)
+		local targetPosition = UDim2.new(0.5, -250, 0, 24 + (slot - 1) * 92)
 		TweenService:Create(notification, TweenInfo.new(0.35, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-			Position = UDim2.new(0.5, -250, 0, 24),
+			Position = targetPosition,
 		}):Play()
-		task.wait(3)
-		TweenService:Create(notification, TweenInfo.new(0.3), {
-			Position = UDim2.new(0.5, -250, -1.2, 0),
-			BackgroundTransparency = 1,
-		}):Play()
-		task.wait(0.32)
-		notification:Destroy()
-		notificationBusy = false
-		processNotificationQueue()
+		Theme.playUiSound("Click", 0.28)
+		task.delay(3, function()
+			if not notification.Parent then
+				toastSlots[slot] = nil
+				return
+			end
+			TweenService:Create(notification, TweenInfo.new(0.3), {
+				Position = UDim2.new(0.5, -250, -1.2, 0),
+				BackgroundTransparency = 1,
+			}):Play()
+			task.delay(0.32)
+			if notification.Parent then
+				notification:Destroy()
+			end
+			toastSlots[slot] = nil
+		end)
 	end
+
 
 	local function queueNotification(achievement)
 		if typeof(achievement) ~= "table" or not achievement.Id or notified[achievement.Id] then
 			return
 		end
 		notified[achievement.Id] = true
-		table.insert(notificationQueue, achievement)
-		processNotificationQueue()
+		showNotification(achievement)
 	end
+
 
 	local function connectEvents()
 		if connected or not remotes then
@@ -243,14 +252,8 @@ function AchievementsWindow.create(parent, onClose)
 			if typeof(progress) ~= "table" then
 				return
 			end
-			local previousUnlocked = unlocked
 			updateProgress(progress)
 			render()
-			for _, id in ipairs(progress.Unlocked or {}) do
-				if not previousUnlocked[id] then
-					queueNotification(achievementsById[id])
-				end
-			end
 		end)
 	end
 
@@ -310,6 +313,8 @@ function AchievementsWindow.create(parent, onClose)
 	end
 
 	render()
+	-- Подписка начинается сразу, окно достижений необязательно открывать.
+	connectWhenReady()
 	return api
 end
 

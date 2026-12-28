@@ -56,6 +56,10 @@ local detonatingPlayers = {}
 local plankPoints = {}
 local cooldowns = {}
 local fires = {}
+local barrelDetonating = {}
+local detonateBarrel = nil
+local detonateBarrelsInRadius = nil
+local explosionWatcherStarted = false
 
 
 local function weaponsAndIndex(index)
@@ -141,6 +145,9 @@ local EXPLOSIVE_KINDS = {
 	C4 = true,
 	Dynamite = true,
 	Firecracker = true,
+	Barrel = true,
+	ExplosiveBarrel = true,
+	Explosion = true,
 }
 
 
@@ -152,9 +159,52 @@ local DESTRUCTION_FORCE = {
 	C4 = 60,
 	Dynamite = 55,
 	Firecracker = 28,
+	Barrel = 80,
+	ExplosiveBarrel = 80,
+	Explosion = 80,
 	Extinguisher = 10,
 	Planks = 10,
 }
+
+
+local function findBarrelRoot(part)
+	if not part or not part:IsA("BasePart") then
+		return nil
+	end
+	local current = part
+	while current do
+		if current:IsA("BasePart") and current:GetAttribute("BarrelBound") then
+			return current
+		end
+		if current:IsA("Model") and current:GetAttribute("BarrelBound") then
+			local rootPart = current.PrimaryPart or current:FindFirstChildOfClass("BasePart")
+			if rootPart then
+				return rootPart
+			end
+		end
+		current = current.Parent
+	end
+	local destruction = getVoxelDestruction()
+	if destruction and type(destruction.GetBarrelRoot) == "function" then
+		return destruction.GetBarrelRoot(part)
+	end
+	return nil
+end
+
+
+local function getPlayerFromPart(part)
+	local current = part
+	while current do
+		if current:IsA("Model") then
+			local player = Players:GetPlayerFromCharacter(current)
+			if player then
+				return player
+			end
+		end
+		current = current.Parent
+	end
+	return nil
+end
 
 
 local function destroyAt(position, radius, quality, primaryPart, kind, suppressExplosionFX, surfaceNormal, player)
@@ -163,10 +213,19 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 		return 0
 	end
 
+	local barrelRoot = findBarrelRoot(primaryPart)
+	local directBarrelHit = kind == "Melee" or kind == "Burner"
+	if barrelRoot and directBarrelHit and detonateBarrel then
+		return detonateBarrel(barrelRoot, player, kind)
+	end
+	if detonateBarrelsInRadius then
+		detonateBarrelsInRadius(position, radius, player)
+	end
+
 	local isExplosion = EXPLOSIVE_KINDS[kind] == true and not suppressExplosionFX
 	local force = DESTRUCTION_FORCE[kind] or 45
 	local materialName = primaryPart and primaryPart.Material and primaryPart.Material.Name or nil
-	local isGlass = primaryPart and primaryPart.Material == Enum.Material.Glass
+	local isGlass = primaryPart and (primaryPart.Material == Enum.Material.Glass or primaryPart.Transparency > 0.2)
 	local broken = 0
 
 	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
@@ -262,11 +321,16 @@ end
 
 
 local function isExplosionProtectedPart(part)
+	local destruction = getVoxelDestruction()
+	if destruction and type(destruction.IsProtected) == "function" and destruction.IsProtected(part) then
+		return true
+	end
 	local fullName = string.lower(part:GetFullName())
 	if part:IsA("SpawnLocation")
 		or string.find(fullName, "spawn", 1, true)
 		or part.Material == Enum.Material.Basalt
-		or string.find(fullName, "basalt", 1, true) then
+		or string.find(fullName, "basalt", 1, true)
+		or string.find(fullName, "базальт", 1, true) then
 		return true
 	end
 	return isC4PlayerPart(part)
@@ -405,6 +469,57 @@ TriggerExplosion = function(position, radius)
 end
 
 DestructionEngine.TriggerExplosion = TriggerExplosion
+
+
+detonateBarrel = function(rootPart, player, sourceKind)
+	if not rootPart or not rootPart.Parent or barrelDetonating[rootPart] or rootPart:GetAttribute("BarrelDetonated") then
+		return 0
+	end
+	local destruction = getVoxelDestruction()
+	if destruction and type(destruction.IsProtected) == "function" and destruction.IsProtected(rootPart) then
+		return 0
+	end
+
+	barrelDetonating[rootPart] = true
+	rootPart:SetAttribute("BarrelDetonated", true)
+	local position = rootPart.Position
+	local model = rootPart:FindFirstAncestorOfClass("Model")
+	if model and model:GetAttribute("BarrelBound") then
+		model:Destroy()
+	elseif rootPart.Parent then
+		rootPart:Destroy()
+	end
+
+	local broken = destroyAt(position, 6.5, "High", nil, "Barrel", false, nil, player)
+	if player and broken > 0 then
+		if sourceKind == "Melee" then
+			AchievementManager.record(player, "MeleeHit", 1)
+			NPCManager.notify("Melee", position, player)
+		elseif sourceKind == "Burner" then
+			AchievementManager.record(player, "BurnerUse", 1)
+		end
+	end
+	task.delay(1, function()
+		barrelDetonating[rootPart] = nil
+	end)
+	return broken
+end
+
+
+detonateBarrelsInRadius = function(position, radius, player)
+	if not detonateBarrel or typeof(position) ~= "Vector3" then
+		return
+	end
+	local parts = workspace:GetPartBoundsInRadius(position, math.max(1, radius))
+	local seen = {}
+	for _, part in ipairs(parts) do
+		local rootPart = findBarrelRoot(part)
+		if rootPart and rootPart.Parent and not seen[rootPart] then
+			seen[rootPart] = true
+			detonateBarrel(rootPart, player, "Explosion")
+		end
+	end
+end
 
 
 local function removeC4Scripts(model)
@@ -1010,8 +1125,96 @@ local function onAction(player, action)
 end
 
 
+local function handleExplosion(explosion)
+	if not explosion.Parent or explosion:GetAttribute("BlocksDownVoxelHandled") then
+		return
+	end
+	explosion:SetAttribute("BlocksDownVoxelHandled", true)
+	pcall(function()
+		explosion.DestroyJointRadiusPercent = 0
+	end)
+
+	local processed = false
+	local allowZeroPosition = false
+	local positionConnection = nil
+	local function process()
+		if processed or not explosion.Parent then
+			return
+		end
+		pcall(function()
+			explosion.DestroyJointRadiusPercent = 0
+		end)
+		local position = explosion.Position
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		if not allowZeroPosition and position == Vector3.zero then
+			return
+		end
+		processed = true
+		if positionConnection then
+			positionConnection:Disconnect()
+		end
+
+		local radius = 6.5
+		local success, blastRadius = pcall(function()
+			return explosion.BlastRadius
+		end)
+		local numericBlastRadius = success and tonumber(blastRadius) or nil
+		if numericBlastRadius then
+			radius = math.clamp(numericBlastRadius, 6, 7)
+		end
+		local player = nil
+		local playerUserId = explosion:GetAttribute("PlayerUserId")
+		if type(playerUserId) == "number" then
+			player = Players:GetPlayerByUserId(playerUserId)
+		end
+		task.spawn(function()
+			destroyAt(position, radius, "High", nil, "Explosion", false, nil, player)
+			if TriggerExplosion then
+				TriggerExplosion(position, radius)
+			end
+		end)
+	end
+
+	positionConnection = explosion:GetPropertyChangedSignal("Position"):Connect(process)
+	task.defer(process)
+	task.delay(0.25, function()
+		allowZeroPosition = true
+		process()
+	end)
+end
+
+
+local function startExplosionWatcher()
+	if explosionWatcherStarted then
+		return
+	end
+	explosionWatcherStarted = true
+
+	local destruction = getVoxelDestruction()
+	if destruction and type(destruction.setBarrelExplodedHandler) == "function" then
+		destruction.setBarrelExplodedHandler(function(part, _position, sourcePart)
+			detonateBarrel(part, getPlayerFromPart(sourcePart), "Explosion")
+		end)
+	end
+
+	for _, descendant in ipairs(workspace:GetDescendants()) do
+		if descendant:IsA("Explosion") then
+			handleExplosion(descendant)
+		end
+	end
+	workspace.DescendantAdded:Connect(function(instance)
+		if instance:IsA("Explosion") then
+			handleExplosion(instance)
+		end
+	end)
+end
+
+
 function DestructionEngine.setup()
 	getExplosionRemote()
+	startExplosionWatcher()
 	if actionRemote then
 		return
 	end

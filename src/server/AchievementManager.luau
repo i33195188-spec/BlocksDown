@@ -1,26 +1,18 @@
--- Серверный учёт достижений.
+-- Серверный учёт и фоновый трекер достижений "BLOCKS DOWN".
 -- Прогресс хранится в памяти текущего сервера и не требует внешнего DataStore.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local AchievementsData = require(ReplicatedStorage.Shared.AchievementsData)
 
 local AchievementManager = {}
 
 local playerData = {}
-local achievementsByEvent = {}
 local remotes = nil
 local initialized = false
-
-for _, achievement in ipairs(AchievementsData.Achievements) do
-	local list = achievementsByEvent[achievement.Event]
-	if not list then
-		list = {}
-		achievementsByEvent[achievement.Event] = list
-	end
-	table.insert(list, achievement)
-end
+local trackerAccumulator = 0
 
 
 local function ensureRemotes()
@@ -99,7 +91,22 @@ local function unlock(player, data, achievement)
 end
 
 
--- Записывает событие и открывает все достижения, порог которых достигнут.
+-- Проверяет все условия, а не только достижения с именем последнего события.
+local function checkPlayer(player)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	for _, achievement in ipairs(AchievementsData.Achievements) do
+		local value = data.Stats[achievement.Metric] or 0
+		if value >= achievement.Target then
+			unlock(player, data, achievement)
+		end
+	end
+end
+
+
+-- Записывает событие и мгновенно проверяет условия достижений.
 function AchievementManager.record(player, eventName, amount, metadata)
 	if not player or type(eventName) ~= "string" then
 		return
@@ -121,12 +128,12 @@ function AchievementManager.record(player, eventName, amount, metadata)
 		data.Stats[eventName] = (data.Stats[eventName] or 0) + amount
 	end
 
-	for _, achievement in ipairs(achievementsByEvent[eventName] or {}) do
-		local value = data.Stats[achievement.Metric] or 0
-		if value >= achievement.Target then
-			unlock(player, data, achievement)
-		end
-	end
+	checkPlayer(player)
+end
+
+
+function AchievementManager.check(player)
+	checkPlayer(player)
 end
 
 
@@ -145,8 +152,27 @@ function AchievementManager.setup()
 		return getProgress(player)
 	end
 
+	for _, player in ipairs(Players:GetPlayers()) do
+		getPlayerData(player)
+	end
+	Players.PlayerAdded:Connect(function(player)
+		getPlayerData(player)
+		checkPlayer(player)
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		playerData[player] = nil
+	end)
+
+	-- Фоновая страховка для событий, изменивших статистику вне record().
+	RunService.Heartbeat:Connect(function(deltaTime)
+		trackerAccumulator += deltaTime
+		if trackerAccumulator < 0.25 then
+			return
+		end
+		trackerAccumulator = 0
+		for _, player in ipairs(Players:GetPlayers()) do
+			checkPlayer(player)
+		end
 	end)
 end
 
