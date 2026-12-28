@@ -53,19 +53,27 @@ function TimeEffects.create(playerGui)
 	createEdge(root, UDim2.new(1, -170, 0, 0), UDim2.new(0, 170, 1, 0), 180)
 
 	local labelContainer = Instance.new("Frame")
+	labelContainer.Name = "TimeEffectLabel"
+	labelContainer.AutomaticSize = Enum.AutomaticSize.X
+	labelContainer.AnchorPoint = Vector2.new(0.5, 0)
 	labelContainer.BackgroundColor3 = Theme.Colors.Graphite
 	labelContainer.BackgroundTransparency = 1
 	labelContainer.BorderSizePixel = 0
-	labelContainer.Size = UDim2.fromOffset(720, 82)
-	labelContainer.Position = UDim2.new(0.5, -360, 0.5, -41)
-	Theme.addCorner(labelContainer, 12)
-	local stroke = Theme.addStroke(labelContainer, Color3.fromRGB(80, 190, 255), 0.25, 2)
+	labelContainer.Size = UDim2.fromOffset(288, 30)
+	labelContainer.Position = UDim2.new(0.5, 0, 1, -135)
+	Theme.addCorner(labelContainer, 8)
+	local stroke = Theme.addStroke(labelContainer, Color3.fromRGB(80, 190, 255), 0.25, 1)
 	stroke.Parent = labelContainer
 	labelContainer.Parent = root
 
-	local label = Theme.createLabel("", 30, Color3.fromRGB(130, 215, 255), Theme.Fonts.Black)
-	label.AutomaticSize = Enum.AutomaticSize.None
-	label.Size = UDim2.fromScale(1, 1)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 8)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.Parent = labelContainer
+
+	local label = Theme.createLabel("", 12, Color3.fromRGB(130, 215, 255), Theme.Fonts.Black)
+	label.AutomaticSize = Enum.AutomaticSize.X
+	label.Size = UDim2.fromOffset(272, 30)
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	label.TextYAlignment = Enum.TextYAlignment.Center
 	label.Parent = labelContainer
@@ -162,14 +170,14 @@ function TimeEffects.create(playerGui)
 		end
 
 		root.Visible = true
-		labelContainer.Position = UDim2.new(0.5, -360, 0.5, -15)
+		labelContainer.Position = UDim2.new(0.5, 0, 1, -125)
 		labelContainer.BackgroundTransparency = 1
 		label.TextTransparency = 1
-		label.Text = mode == "Stopped" and "ВРЕМЯ ОСТАНОВЛЕНО" or "ЗАМЕДЛЕНИЕ ВРЕМЕНИ (0.25x)"
+		label.Text = mode == "Stopped" and "[V] ВРЕМЯ ОСТАНОВЛЕНО" or "[C] ЗАМЕДЛЕНИЕ 0.25x"
 		label.TextColor3 = mode == "Stopped" and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(130, 215, 255)
 		stroke.Color = mode == "Stopped" and Color3.fromRGB(190, 190, 190) or Color3.fromRGB(80, 190, 255)
 		TweenService:Create(labelContainer, TweenInfo.new(0.3, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-			Position = UDim2.new(0.5, -360, 0.5, -41),
+			Position = UDim2.new(0.5, 0, 1, -135),
 			BackgroundTransparency = 0.25,
 		}):Play()
 		TweenService:Create(label, TweenInfo.new(0.3), {

@@ -357,7 +357,13 @@ function UiManager.create(dependencies)
 		end,
 	})
 
-	welcomeWindow = WelcomeWindow.create(screenGui)
+	welcomeWindow = WelcomeWindow.create(screenGui, function()
+		task.delay(0.25, function()
+			if welcomeWindow and not welcomeWindow.Visible then
+				menuShowcase.play(0)
+			end
+		end)
+	end)
 
 	returnToMainMenu = function()
 		isInGame = false
@@ -376,7 +382,9 @@ function UiManager.create(dependencies)
 		camera.enterOrbit()
 		Theme.hide(settingsWindow)
 		Theme.show(mainMenu)
-		menuShowcase.play()
+		if not welcomeWindow or not welcomeWindow.Visible then
+			menuShowcase.play()
+		end
 	end
 
 	sandboxButton.Activated:Connect(function()
@@ -411,10 +419,9 @@ function UiManager.create(dependencies)
 		end
 	end)
 
-	-- Стартовое состояние: плавное появление названия с неоновым свечением.
+	-- Пока предупреждение открыто, анимация молота не запускается.
 	Theme.show(mainMenu)
 	Theme.show(welcomeWindow)
-	menuShowcase.play()
 
 	return {
 		openMainMenu = function()

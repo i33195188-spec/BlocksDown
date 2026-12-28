@@ -51,6 +51,8 @@ local actionRemote = nil
 local explosionRemote = nil
 local TriggerExplosion = nil
 local C4_EXPLOSION_RADIUS = 8
+local EXPLOSION_IMPULSE_MULTIPLIER = 2.2
+local EXPLOSION_LIFT_IMPULSE = 3
 local chargesByPlayer = {}
 local detonatingPlayers = {}
 local plankPoints = {}
@@ -448,8 +450,9 @@ TriggerExplosion = function(position, radius)
 			local direction = distance > 0.01 and difference.Unit or Vector3.new(0, 1, 0)
 			local impulseDirection = (direction + Vector3.new(0, 0.8, 0)).Unit
 			local falloff = math.clamp(1 - distance / pushRadius, 0.15, 1)
-			local force = (45 + radius * 10) * falloff
-			part:ApplyImpulse(impulseDirection * force * part:GetMass())
+			local force = (45 + radius * 10) * falloff * EXPLOSION_IMPULSE_MULTIPLIER
+			local impulse = impulseDirection * force * part:GetMass() + Vector3.new(0, part:GetMass() * EXPLOSION_LIFT_IMPULSE, 0)
+			part:ApplyImpulse(impulse)
 		end
 	end
 

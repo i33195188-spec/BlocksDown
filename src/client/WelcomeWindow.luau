@@ -1,12 +1,17 @@
 -- Окно предупреждения о новом воксельном движке.
--- Появляется поверх главного меню и плавно закрывается кнопкой «ПОНЯТНО».
+-- Кнопка открывается после обратного отсчёта и возвращает управление вызывающему коду.
+
+local TweenService = game:GetService("TweenService")
 
 local Theme = require(script.Parent.Theme)
 
 local WelcomeWindow = {}
 
+local WAIT_COLOR = Color3.fromRGB(70, 75, 82)
+local READY_COLOR = Color3.fromRGB(245, 175, 25)
 
-function WelcomeWindow.create(parent)
+
+function WelcomeWindow.create(parent, onClose)
 	local window = Instance.new("Frame")
 	window.Name = "WelcomeWarning"
 	window.BackgroundColor3 = Theme.Colors.Graphite
@@ -44,11 +49,89 @@ function WelcomeWindow.create(parent)
 	textLabel.TextXAlignment = Enum.TextXAlignment.Center
 	textLabel.Parent = window
 
-	local closeButton = Theme.createButton("ПОНЯТНО", UDim2.fromOffset(180, 48), 16)
+	local closeButton = Theme.createButton("ПОНЯТНО (3)", UDim2.fromOffset(180, 48), 16)
+	closeButton.Name = "WelcomeCloseButton"
 	closeButton.Position = UDim2.fromOffset(220, 244)
+	closeButton.BackgroundColor3 = WAIT_COLOR
+	closeButton.BackgroundTransparency = 0.1
+	closeButton.Active = false
 	closeButton.Parent = window
+
+	-- Градиент фабрики кнопки перекрывал бы серый и оранжевый цвет countdown.
+	local buttonGradient = closeButton:FindFirstChildOfClass("UIGradient")
+	if buttonGradient then
+		buttonGradient:Destroy()
+	end
+
+	local countdownVersion = 0
+	local closing = false
+
+	local function countdownIsCurrent(version)
+		return version == countdownVersion and window.Visible and window.Parent ~= nil
+	end
+
+	local function startCountdown()
+		countdownVersion += 1
+		local version = countdownVersion
+		closing = false
+		closeButton.Active = false
+		closeButton.BackgroundColor3 = WAIT_COLOR
+		closeButton.Text = "ПОНЯТНО (3)"
+
+		task.spawn(function()
+			task.wait(1)
+			if not countdownIsCurrent(version) then return end
+			closeButton.Text = "ПОНЯТНО (2)"
+
+			task.wait(1)
+			if not countdownIsCurrent(version) then return end
+			closeButton.Text = "ПОНЯТНО (1)"
+
+			task.wait(1)
+			if not countdownIsCurrent(version) then return end
+			closeButton.Text = "ПОНЯТНО"
+			local colorTween = TweenService:Create(closeButton, TweenInfo.new(0.35, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+				BackgroundColor3 = READY_COLOR,
+			})
+			colorTween:Play()
+			colorTween.Completed:Connect(function()
+				if countdownIsCurrent(version) then
+					closeButton.Active = true
+				end
+			end)
+		end)
+	end
+
+	window:GetPropertyChangedSignal("Visible"):Connect(function()
+		if window.Visible then
+			startCountdown()
+		else
+			countdownVersion += 1
+			closeButton.Active = false
+		end
+	end)
+
 	closeButton.Activated:Connect(function()
+		if closing or not closeButton.Active then
+			return
+		end
+		closing = true
+		countdownVersion += 1
+		closeButton.Active = false
 		Theme.hide(window)
+
+		-- Callback вызывается только после завершения анимации закрытия.
+		task.spawn(function()
+			while window.Parent and window.Visible do
+				task.wait(0.01)
+			end
+			if not window.Parent then
+				return
+			end
+			if onClose then
+				onClose()
+			end
+		end)
 	end)
 
 	return window

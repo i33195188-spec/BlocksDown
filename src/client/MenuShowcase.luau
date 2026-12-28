@@ -230,13 +230,13 @@ function MenuShowcase.create(parent, _shakeTarget, titleFrame)
 	end
 	local playing = false
 
-	local function play()
+	local function play(delay)
 		if playing or not parent.Parent or not titleFrame then
 			return
 		end
 		playing = true
 		task.spawn(function()
-			task.wait(TITLE_DELAY)
+			task.wait(delay or TITLE_DELAY)
 			if not parent.Parent or not titleFrame.Parent then
 				playing = false
 				return

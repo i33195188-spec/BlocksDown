@@ -21,6 +21,8 @@ local MAX_ACTIVE_CHUNKS = 450
 local MAX_GLASS_SHARDS = 400
 local GLASS_SHARDS_MIN_PER_HIT = 12
 local GLASS_SHARDS_MAX_PER_HIT = 18
+local EXPLOSION_IMPULSE_MULTIPLIER = 2.2
+local EXPLOSION_LIFT_IMPULSE = 3
 
 local MATERIAL_PHYSICS: { [Enum.Material]: PhysicalProperties } = {
 	[Enum.Material.Wood] = PhysicalProperties.new(0.65, 0.60, 0.15, 1.0, 0.5),
@@ -485,7 +487,7 @@ local function isGlassPart(part: BasePart): boolean
 	return part.Material == Enum.Material.Glass or part.Transparency > 0.2
 end
 
-local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?)
+local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?, explosionMultiplier: number?)
 	local outNormal = (surfaceNormal and surfaceNormal.Magnitude > 0.1) and surfaceNormal.Unit or findOpenAirDirection(hitPos)
 	local size = glassPart.Size
 	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
@@ -524,7 +526,11 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		local scatter = Vector3.new((math.random() - 0.5) * 0.65, -0.15 + math.random() * 0.25, (math.random() - 0.5) * 0.65)
 		local launch = (outNormal * sideSign * 0.8 + scatter).Unit
 		local lowSpeed = 4.5 + math.random() * 5.0
-		tri:ApplyImpulse(launch * lowSpeed * tri.Mass)
+		local impulse = launch * lowSpeed * tri.Mass
+		if explosionMultiplier then
+			impulse = impulse * explosionMultiplier + Vector3.new(0, tri.Mass * EXPLOSION_LIFT_IMPULSE, 0)
+		end
+		tri:ApplyImpulse(impulse)
 		tri:ApplyAngularImpulse(Vector3.new(math.random(-12, 12), math.random(-12, 12), math.random(-12, 12)) * tri.Mass)
 
 		scheduleDebrisLifecycle(tri)
@@ -532,9 +538,80 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 	return count
 end
 
+local function spawnGlassEdgeTeeth(glassPart: BasePart, hitPos: Vector3, holeRadius: number)
+	local parent = glassPart.Parent
+	if not parent then
+		return
+	end
+
+	local cf = glassPart.CFrame
+	local size = glassPart.Size
+	local half = size * 0.5
+	local localHit = cf:PointToObjectSpace(hitPos)
+	local thinAxis = Vector3.new(0, 0, 1)
+	local planeU = Vector3.new(1, 0, 0)
+	local planeV = Vector3.new(0, 1, 0)
+
+	-- Выбираем плоскость панели по самой тонкой оси стекла.
+	if size.Z <= size.X and size.Z <= size.Y then
+		thinAxis = Vector3.new(0, 0, 1)
+		planeU = Vector3.new(1, 0, 0)
+		planeV = Vector3.new(0, 1, 0)
+	elseif size.X <= size.Y and size.X <= size.Z then
+		thinAxis = Vector3.new(1, 0, 0)
+		planeU = Vector3.new(0, 1, 0)
+		planeV = Vector3.new(0, 0, 1)
+	else
+		thinAxis = Vector3.new(0, 1, 0)
+		planeU = Vector3.new(1, 0, 0)
+		planeV = Vector3.new(0, 0, 1)
+	end
+
+	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
+	local normalWorld = (cf.Rotation * thinAxis).Unit
+	local toothCount = 12
+	local angleOffset = math.random() * math.pi * 2
+
+	for index = 1, toothCount do
+		local toothLength = 0.65 + math.random() * 0.65
+		local toothWidth = 0.28 + math.random() * 0.32
+		local angle = angleOffset + (index - 1) / toothCount * math.pi * 2
+		local radial = planeU * math.cos(angle) + planeV * math.sin(angle)
+		local localCenter = localHit + radial * (holeRadius + toothLength * 0.1)
+		local insidePanel = math.abs(localCenter.X) <= half.X + exactThickness
+			and math.abs(localCenter.Y) <= half.Y + exactThickness
+			and math.abs(localCenter.Z) <= half.Z + exactThickness
+		if insidePanel then
+			local tooth = Instance.new("WedgePart")
+			tooth.Name = "GlassEdgeTooth"
+			tooth.Size = Vector3.new(exactThickness, toothWidth, toothLength)
+
+			local worldPosition = cf * CFrame.new(localCenter)
+			local inwardWorld = (cf.Rotation * (-radial)).Unit
+			local widthWorld = normalWorld:Cross(inwardWorld).Unit
+			-- Локальная -Z направлена острием к центру пробоины.
+			tooth.CFrame = CFrame.fromMatrix(worldPosition, normalWorld, widthWorld, -inwardWorld)
+			tooth.Anchored = glassPart.Anchored
+			tooth.CanCollide = true
+			tooth.CanTouch = not glassPart.Anchored
+			tooth.CanQuery = true
+			tooth.CollisionGroup = glassPart.CollisionGroup
+			copyProps(glassPart, tooth, false)
+			tooth.Color = glassPart.Color
+			tooth.Material = Enum.Material.Glass
+			tooth.Transparency = glassPart.Transparency
+			tooth.Reflectance = glassPart.Reflectance
+			applyPhysicalProperties(tooth)
+			CollectionService:AddTag(tooth, DESTRUCTIBLE_TAG)
+			tooth.Parent = parent
+		end
+	end
+end
+
+
 local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, budgetCount: number?)
 	if isGlassPart(srcPart) then
-		spawnTriangleGlassShardsInHole(srcPart, hitPos, radius, surfaceNormal)
+		spawnTriangleGlassShardsInHole(srcPart, hitPos, radius, surfaceNormal, isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil)
 		return
 	end
 
@@ -587,7 +664,11 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 		local randomCone = Vector3.new((math.random() - 0.5) * 0.9, yBoost, (math.random() - 0.5) * 0.9)
 		local launchVec = (outNormal * 1.45 + randomCone).Unit
 		local powerScale = (isExplosion and (force * 0.88) or (force * 0.62)) * densityFactor
-		p:ApplyImpulse(launchVec * powerScale * p.Mass)
+		local impulse = launchVec * powerScale * p.Mass
+		if isExplosion then
+			impulse = impulse * EXPLOSION_IMPULSE_MULTIPLIER + Vector3.new(0, p.Mass * EXPLOSION_LIFT_IMPULSE, 0)
+		end
+		p:ApplyImpulse(impulse)
 		p:ApplyAngularImpulse(Vector3.new(math.random(-15, 15), math.random(-15, 15), math.random(-15, 15)) * p.Mass)
 
 		scheduleDebrisLifecycle(p)
@@ -831,7 +912,8 @@ local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: nu
 
 	local spawned = 0
 	if isGlass then
-		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal)
+		spawnGlassEdgeTeeth(part, hitPos, effectiveRadius)
+		spawned = spawnTriangleGlassShardsInHole(part, hitPos, effectiveRadius, surfaceNormal, isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil)
 	else
 		spawnClumpedVoxelScraps(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget)
 	end
@@ -1019,6 +1101,7 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 				if dist > 0.1 and dist <= pushRadius then
 					local atten = 1 / (1 + (dist / radius) ^ 2)
 					local impulseVec = (diff.Unit + Vector3.new(0, 0.35, 0)).Unit * (power * 1.4 * atten) * obj:GetMass()
+					impulseVec = impulseVec * EXPLOSION_IMPULSE_MULTIPLIER + Vector3.new(0, obj:GetMass() * EXPLOSION_LIFT_IMPULSE, 0)
 					obj:ApplyImpulse(impulseVec)
 				end
 			end
