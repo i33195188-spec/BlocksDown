@@ -19,7 +19,7 @@ local WEAPON_MODEL_CONFIG = {
 	},
 	[3] = {
 		Name = "Blowtorch",
-		Transform = CFrame.new(0.9, -0.7, -1.4),
+		Transform = CFrame.new(0.9, -0.7, -1.4) * CFrame.Angles(0, math.rad(180), 0),
 		AlignLongestAxisToForward = true,
 	},
 	[4] = {
