@@ -11,7 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 6
+local PENETRATION_RADIUS = 5.5
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -227,13 +227,13 @@ local function notifyClients(position)
 end
 
 
-local function penetrateVertically(player, initialHit)
+local function penetrateVertically(player, hitPos)
 	local destroyed = 0
-	local lastPosition = initialHit.Position
+	local lastPosition = hitPos
 
 	local warnedAboutVoxelFailure = false
 	for offsetY = 60, -60, -4 do
-		local point = initialHit.Position + Vector3.new(0, offsetY, 0)
+		local point = hitPos + Vector3.new(0, offsetY, 0)
 		local nearbyParts = workspace:GetPartBoundsInRadius(point, PENETRATION_RADIUS)
 		for _, part in ipairs(nearbyParts) do
 			if part:IsA("BasePart") and part.Parent and not isProtectedPart(part) then
@@ -303,8 +303,7 @@ local function spawnLightningFires(character, center)
 end
 
 
-local function strike(player, character, hit)
-	local targetPosition = hit.Position
+local function strike(player, character, targetPosition, fireCenter)
 	spawnLightningBolt(targetPosition)
 	spawnImpactLight(targetPosition)
 	notifyClients(targetPosition)
@@ -313,7 +312,6 @@ local function strike(player, character, hit)
 	DestructionEngine.PlaySound(targetPosition, "rbxassetid://5801257793", 1, 0.55, 4)
 	DestructionEngine.PlaySound(targetPosition, "rbxassetid://421058925", 0.9, 0.45, 3)
 
-	local _, fireCenter = penetrateVertically(player, hit)
 	spawnLightningFires(character, fireCenter or targetPosition)
 end
 
@@ -353,7 +351,9 @@ local function onWeatherAction(player, action)
 	end
 
 	cooldowns[player] = now
-	task.spawn(strike, player, character, hit)
+	local hitPos = hit.Position
+	local _, fireCenter = penetrateVertically(player, hitPos)
+	strike(player, character, hitPos, fireCenter)
 end
 
 

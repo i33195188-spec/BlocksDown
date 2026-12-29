@@ -295,7 +295,12 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 
 	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
 	if type(destruction.Destroy) == "function" then
-		local destructionMode = kind == "Lightning" and "Lightning" or isExplosion
+		local destructionMode = isExplosion
+		if kind == "Lightning" or kind == "Rocket" then
+			destructionMode = kind
+		elseif kind == "C4" then
+			destructionMode = suppressExplosionFX and "C4_NoFX" or "C4"
+		end
 		broken = destruction.Destroy(position, radius, force, destructionMode, surfaceNormal, allowFloorBreak) or 0
 	elseif type(destruction.destroyInRadius) == "function" then
 		local result
