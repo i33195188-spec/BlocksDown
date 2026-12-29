@@ -1285,6 +1285,9 @@ local function throwExplosive(player, origin, direction, hit, definition, qualit
 			local position = explosive.Position
 			explosive:Destroy()
 			destroyAt(position, definition.Radius, quality, hit and hit.Instance or nil, definition.Kind, false, nil, player)
+			if TriggerExplosion then
+				TriggerExplosion(position, definition.Radius)
+			end
 		end
 	end)
 end
