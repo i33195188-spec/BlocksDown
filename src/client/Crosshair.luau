@@ -1,6 +1,7 @@
 -- Тактический прицел по центру экрана с aim-подсветом и плавным расширением.
 
 local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
 
 local Crosshair = {}
 
@@ -80,6 +81,34 @@ function Crosshair.create(playerGui)
 	local centerDot = createTick("CrosshairCenter", Vector2.new(3, 3))
 	centerDot.Position = UDim2.fromScale(0.5, 0.5)
 
+	local hitmarkerParts = {}
+	for index, hitmarker in ipairs({
+		{ Position = UDim2.new(0.5, -8, 0.5, -8), Rotation = 45 },
+		{ Position = UDim2.new(0.5, 8, 0.5, -8), Rotation = -45 },
+		{ Position = UDim2.new(0.5, -8, 0.5, 8), Rotation = -45 },
+		{ Position = UDim2.new(0.5, 8, 0.5, 8), Rotation = 45 },
+	}) do
+		local part = Instance.new("Frame")
+		part.Name = "Hitmarker" .. index
+		part.AnchorPoint = Vector2.new(0.5, 0.5)
+		part.Position = hitmarker.Position
+		part.Size = UDim2.fromOffset(2, 9)
+		part.Rotation = hitmarker.Rotation
+		part.BackgroundColor3 = Color3.fromRGB(255, 245, 220)
+		part.BackgroundTransparency = 1
+		part.BorderSizePixel = 0
+		addStroke(part, BLACK, 0.15, 1)
+		part.Parent = root
+		table.insert(hitmarkerParts, part)
+	end
+
+	local hitmarkerSound = Instance.new("Sound")
+	hitmarkerSound.Name = "BlocksDownHitmarker"
+	hitmarkerSound.SoundId = "rbxassetid://6895079853"
+	hitmarkerSound.Volume = 0.35
+	hitmarkerSound.PlaybackSpeed = 1.8
+	hitmarkerSound.Parent = SoundService
+
 	local spreadValue = Instance.new("NumberValue")
 	spreadValue.Name = "Spread"
 	spreadValue.Value = 0
@@ -99,6 +128,7 @@ function Crosshair.create(playerGui)
 	layoutReticle()
 
 	local tweens = {}
+	local hitmarkerTweens = {}
 	local targetActive = false
 	local pulseVersion = 0
 
@@ -173,6 +203,23 @@ function Crosshair.create(playerGui)
 	end
 	function api.pulse()
 		pulse()
+	end
+	function api.hitmarker()
+		for _, tween in ipairs(hitmarkerTweens) do
+			tween:Cancel()
+		end
+		table.clear(hitmarkerTweens)
+		for _, part in ipairs(hitmarkerParts) do
+			part.BackgroundTransparency = 0
+			local tween = TweenService:Create(part, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundTransparency = 1,
+			})
+			table.insert(hitmarkerTweens, tween)
+			tween:Play()
+		end
+		hitmarkerSound:Stop()
+		hitmarkerSound.TimePosition = 0
+		hitmarkerSound:Play()
 	end
 
 	applyVisual(false)

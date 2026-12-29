@@ -64,6 +64,12 @@ function WeatherEffects.create(player, cameraController)
 					if cameraController and cameraController.addShake then
 						cameraController.addShake(strength * 0.8, 0.25 + strength * 0.25)
 					end
+					if cameraController and cameraController.addFovKick then
+						cameraController.addFovKick(strength * 2.5)
+					end
+					if strength > 0.55 and cameraController and cameraController.addHitstop then
+						cameraController.addHitstop(0.035)
+					end
 				end)
 				return
 			end

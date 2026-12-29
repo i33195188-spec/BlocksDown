@@ -172,6 +172,9 @@ local function useWeapon(altClick)
 
 	actionRemote:FireServer(payload)
 	ViewModel.playAction(selected)
+	if cameraController and cameraController.addFovKick then
+		cameraController.addFovKick(definition.Kind == "Rocket" and 3.5 or 1.2)
+	end
 	if hud and hud.pulseCrosshair then
 		hud.pulseCrosshair()
 	end
@@ -237,6 +240,12 @@ function WeaponController.create(dependencies)
 					if cameraController and typeof(strength) == "number" then
 						local clampedStrength = math.clamp(strength, 0.1, 1.5)
 						cameraController.addShake(clampedStrength, 0.2 + clampedStrength * 0.35)
+						if cameraController.addFovKick then
+							cameraController.addFovKick(clampedStrength * 2)
+						end
+						if clampedStrength > 0.7 and cameraController.addHitstop then
+							cameraController.addHitstop(0.035)
+						end
 					end
 				end)
 				return

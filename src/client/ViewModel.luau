@@ -318,6 +318,16 @@ local function spawnRpgExhaust()
 	exhaust.CFrame = CFrame.lookAt(exhaustPosition, exhaustPosition + lookDirection)
 	exhaust.Parent = camera
 
+	local flashLight = Instance.new("PointLight")
+	flashLight.Name = "MuzzleFlashLight"
+	flashLight.Color = Color3.fromRGB(255, 170, 65)
+	flashLight.Brightness = 5
+	flashLight.Range = 14
+	flashLight.Parent = exhaust
+	TweenService:Create(flashLight, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+	}):Play()
+
 	local flame = Instance.new("ParticleEmitter")
 	flame.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 150)),

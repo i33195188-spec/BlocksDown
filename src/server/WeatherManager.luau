@@ -11,7 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 5
+local PENETRATION_RADIUS = 6
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -70,6 +70,10 @@ local function isProtectedPart(part)
 		return true
 	end
 	if part:IsA("SpawnLocation") or part:IsA("Terrain") then
+		return true
+	end
+	local model = part:FindFirstAncestorOfClass("Model")
+	if model and model:FindFirstChildOfClass("Humanoid") then
 		return true
 	end
 	local destruction = getVoxelDestruction()
@@ -227,7 +231,7 @@ local function penetrateVertically(player, initialHit)
 	local destroyed = 0
 	local lastPosition = initialHit.Position
 
-	for offsetY = 60, -60, -3 do
+	for offsetY = 50, -50, -4 do
 		local point = initialHit.Position + Vector3.new(0, offsetY, 0)
 		local nearbyParts = workspace:GetPartBoundsInRadius(point, PENETRATION_RADIUS)
 		local targetPart = nil

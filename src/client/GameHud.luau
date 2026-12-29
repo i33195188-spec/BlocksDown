@@ -22,46 +22,102 @@ function GameHud.create(player)
 	local handlers = {}
 	local inGame = false
 
+	local function formatCash(amount)
+		local reversed = tostring(math.floor(math.max(0, amount))):reverse()
+		return reversed:gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+	end
+
 	local damageCash = Instance.new("Frame")
 	damageCash.Name = "DamageCash"
-	damageCash.Position = UDim2.new(0, 16, 0, 58)
-	damageCash.Size = UDim2.fromOffset(196, 36)
-	damageCash.BackgroundColor3 = Theme.Colors.Graphite
-	damageCash.BackgroundTransparency = 0.12
+	damageCash.Position = UDim2.new(0, 16, 0, 62)
+	damageCash.Size = UDim2.new(0, 270, 0, 64)
+	damageCash.BackgroundColor3 = Color3.fromRGB(22, 24, 28)
+	damageCash.BackgroundTransparency = 0.15
 	damageCash.BorderSizePixel = 0
 	damageCash.ZIndex = 20
 	damageCash.Parent = screenGui
 	Theme.addCorner(damageCash, 7)
-	Theme.addStroke(damageCash, Color3.fromRGB(85, 255, 110), 0.45, 1.5)
+	Theme.addStroke(damageCash, Color3.fromRGB(255, 175, 0), 0, 2.5)
+
+	local cashAccent = Instance.new("Frame")
+	cashAccent.Name = "ConstructionAccent"
+	cashAccent.Position = UDim2.fromOffset(8, 8)
+	cashAccent.Size = UDim2.new(0, 3, 1, -16)
+	cashAccent.BackgroundColor3 = Color3.fromRGB(255, 175, 0)
+	cashAccent.BorderSizePixel = 0
+	cashAccent.ZIndex = 21
+	cashAccent.Parent = damageCash
 
 	local cashScale = Instance.new("UIScale")
 	cashScale.Scale = 1
 	cashScale.Parent = damageCash
 
+	local damageHeader = Instance.new("TextLabel")
+	damageHeader.Name = "Header"
+	damageHeader.BackgroundTransparency = 1
+	damageHeader.Position = UDim2.fromOffset(18, 5)
+	damageHeader.Size = UDim2.new(1, -28, 0, 17)
+	damageHeader.Font = Theme.Fonts.Black
+	damageHeader.Text = "НАНЕСЁННЫЙ УЩЕРБ"
+	damageHeader.TextSize = 11
+	damageHeader.TextXAlignment = Enum.TextXAlignment.Left
+	damageHeader.TextColor3 = Color3.fromRGB(210, 180, 125)
+	damageHeader.ZIndex = 22
+	damageHeader.Parent = damageCash
+
 	local damageCashLabel = Instance.new("TextLabel")
 	damageCashLabel.Name = "Amount"
 	damageCashLabel.BackgroundTransparency = 1
-	damageCashLabel.Position = UDim2.fromOffset(10, 0)
-	damageCashLabel.Size = UDim2.new(1, -20, 1, 0)
-	damageCashLabel.Font = Theme.Fonts.Bold
-	damageCashLabel.TextSize = 14
+	damageCashLabel.Position = UDim2.fromOffset(18, 21)
+	damageCashLabel.Size = UDim2.new(1, -28, 0, 38)
+	damageCashLabel.Font = Theme.Fonts.Black
+	damageCashLabel.TextSize = 30
 	damageCashLabel.TextXAlignment = Enum.TextXAlignment.Left
-	damageCashLabel.TextColor3 = Color3.fromRGB(85, 255, 110)
-	damageCashLabel.Text = "УЩЕРБ: $0"
+	damageCashLabel.TextColor3 = Color3.fromRGB(80, 255, 115)
+	damageCashLabel.Text = "$ 0"
 	damageCashLabel.ZIndex = 22
 	damageCashLabel.Parent = damageCash
 
 	local displayedCash = Instance.new("NumberValue")
 	displayedCash.Value = math.max(0, tonumber(player:GetAttribute("DamageCash")) or 0)
-	damageCashLabel.Text = string.format("УЩЕРБ: $%d", math.floor(displayedCash.Value))
+	local latestCash = displayedCash.Value
+	damageCashLabel.Text = "$ " .. formatCash(displayedCash.Value)
 	displayedCash:GetPropertyChangedSignal("Value"):Connect(function()
-		damageCashLabel.Text = string.format("УЩЕРБ: $%d", math.floor(displayedCash.Value))
+		damageCashLabel.Text = "$ " .. formatCash(displayedCash.Value)
 	end)
 
 	local cashTween = nil
 	local cashScaleTween = nil
+	local function showCashGain(amount)
+		local floatingCash = Instance.new("TextLabel")
+		floatingCash.Name = "DamageCashGain"
+		floatingCash.BackgroundTransparency = 1
+		floatingCash.Position = UDim2.new(0, 288, 0, 82)
+		floatingCash.Size = UDim2.fromOffset(145, 28)
+		floatingCash.Font = Theme.Fonts.Black
+		floatingCash.Text = "+$" .. formatCash(amount)
+		floatingCash.TextSize = 18
+		floatingCash.TextXAlignment = Enum.TextXAlignment.Left
+		floatingCash.TextColor3 = Color3.fromRGB(80, 255, 115)
+		floatingCash.TextStrokeColor3 = Color3.fromRGB(20, 25, 20)
+		floatingCash.TextStrokeTransparency = 0.2
+		floatingCash.ZIndex = 24
+		floatingCash.Parent = screenGui
+		local floatTween = TweenService:Create(floatingCash, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(0, 288, 0, 48),
+			TextTransparency = 1,
+			TextStrokeTransparency = 1,
+		})
+		floatTween.Completed:Once(function()
+			floatingCash:Destroy()
+		end)
+		floatTween:Play()
+	end
+
 	local function updateDamageCash(value)
 		value = math.max(0, tonumber(value) or 0)
+		local gained = value - latestCash
+		latestCash = value
 		if cashTween then
 			cashTween:Cancel()
 		end
@@ -72,6 +128,12 @@ function GameHud.create(player)
 			Value = value,
 		})
 		cashTween:Play()
+		if gained > 0 then
+			showCashGain(gained)
+			if crosshair.hitmarker then
+				crosshair.hitmarker()
+			end
+		end
 
 		cashScaleTween = TweenService:Create(cashScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Scale = 1.12,

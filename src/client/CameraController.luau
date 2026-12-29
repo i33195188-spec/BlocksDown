@@ -38,6 +38,11 @@ local sprintActive = false
 local crouchActive = false
 local fovTween = nil
 local cameraOffsetTween = nil
+local strafeTilt = 0
+local hitstopTime = 0
+local hitstopCFrame = nil
+local fovKick = 0
+local fovKickVersion = 0
 local concussionBlur = nil
 local concussionGui = nil
 local concussionEdges = {}
@@ -168,7 +173,7 @@ local function attachFirstPersonCamera(character)
 	player.CameraMode = _G.cursorFree and Enum.CameraMode.Classic or Enum.CameraMode.LockFirstPerson
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = humanoid
-	camera.FieldOfView = settings.Fov + (sprintActive and 6 or 0)
+	camera.FieldOfView = settings.Fov + (sprintActive and 6 or 0) + fovKick
 	smoothedCameraCFrame = nil
 end
 
@@ -210,6 +215,13 @@ function CameraController.initialize(localPlayer, gameSettings)
 			return
 		end
 
+		if hitstopTime > 0 and hitstopCFrame then
+			hitstopTime = math.max(0, hitstopTime - deltaTime)
+			camera.CFrame = hitstopCFrame
+			return
+		end
+		hitstopCFrame = nil
+
 		-- Сглаживаем целевой CFrame стандартной FP-камеры без ручного поворота осей.
 		local targetCFrame = camera.CFrame
 		if not smoothedCameraCFrame then
@@ -218,6 +230,11 @@ function CameraController.initialize(localPlayer, gameSettings)
 		local cameraInterpolation = 1 - math.exp(-deltaTime * 18)
 		smoothedCameraCFrame = smoothedCameraCFrame:Lerp(targetCFrame, cameraInterpolation)
 		camera.CFrame = smoothedCameraCFrame
+
+		local strafe = math.clamp(humanoid.MoveDirection:Dot(camera.CFrame.RightVector), -1, 1)
+		local targetTilt = -strafe * (sprintActive and math.rad(3) or math.rad(1.25))
+		local tiltInterpolation = 1 - math.exp(-deltaTime * 8)
+		strafeTilt += (targetTilt - strafeTilt) * tiltInterpolation
 
 		if settings.WalkBob and humanoid.MoveDirection.Magnitude > 0.1 then
 			bobTime += deltaTime * 9
@@ -228,6 +245,7 @@ function CameraController.initialize(localPlayer, gameSettings)
 			) * CFrame.fromEulerAngles(0, 0, math.sin(bobTime * 0.5) * 0.01)
 			camera.CFrame *= bobOffset
 		end
+		camera.CFrame *= CFrame.fromEulerAngles(0, 0, strafeTilt)
 
 		if settings.CameraShake and shakeTime > 0 then
 			shakeTime -= deltaTime
@@ -239,6 +257,7 @@ function CameraController.initialize(localPlayer, gameSettings)
 			)
 			camera.CFrame *= shakeOffset
 		end
+		hitstopCFrame = camera.CFrame
 	end)
 end
 
@@ -260,6 +279,10 @@ function CameraController.enterOrbit()
 	if camera and settings then
 		camera.FieldOfView = settings.Fov
 	end
+	fovKick = 0
+	fovKickVersion += 1
+	hitstopTime = 0
+	hitstopCFrame = nil
 	if player and player.Character then
 		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
@@ -334,24 +357,46 @@ end
 
 -- Включает тряску камеры (вызывается игровыми системами при взрывах и ударах).
 function CameraController.addShake(strength, duration)
-	shakeStrength = strength
-	shakeTime = duration
+	shakeStrength = math.max(shakeStrength, strength)
+	shakeTime = math.max(shakeTime, duration)
 end
 
 
 -- Плавно применяет угол обзора с небольшим бонусом для спринта.
-function CameraController.applyFov()
+function CameraController.applyFov(duration)
 	if not camera or not settings then
 		return
 	end
 	if fovTween then
 		fovTween:Cancel()
 	end
-	local targetFov = settings.Fov + (sprintActive and 6 or 0)
-	fovTween = TweenService:Create(camera, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+	local targetFov = settings.Fov + (sprintActive and 6 or 0) + fovKick
+	fovTween = TweenService:Create(camera, TweenInfo.new(duration or 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		FieldOfView = targetFov,
 	})
 	fovTween:Play()
+end
+
+
+function CameraController.addFovKick(amount)
+	if type(amount) ~= "number" or amount <= 0 then
+		return
+	end
+	fovKick = math.max(fovKick, math.clamp(amount, 0, 8))
+	fovKickVersion += 1
+	local version = fovKickVersion
+	CameraController.applyFov(0.08)
+	task.delay(0.1, function()
+		if fovKickVersion == version then
+			fovKick = 0
+			CameraController.applyFov(0.35)
+		end
+	end)
+end
+
+
+function CameraController.addHitstop(duration)
+	hitstopTime = math.max(hitstopTime, math.clamp(tonumber(duration) or 0, 0, 0.1))
 end
 
 
