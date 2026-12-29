@@ -258,9 +258,11 @@ local function penetrateVertically(player, initialHit)
 
 				if broken > 0 then
 					destroyed += broken
-					lastPosition = point
-				elseif part.Parent and DestructionEngine.ForceBreakPart(part, point, player) then
+				end
+				if part.Parent and DestructionEngine.ForceBreakPart(part, point, player) then
 					destroyed += 1
+					lastPosition = point
+				elseif broken > 0 then
 					lastPosition = point
 				end
 			end
