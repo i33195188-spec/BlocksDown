@@ -11,7 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 6.5
+local PENETRATION_RADIUS = 6
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -232,7 +232,7 @@ local function penetrateVertically(player, initialHit)
 	local lastPosition = initialHit.Position
 
 	local warnedAboutVoxelFailure = false
-	for offsetY = 55, -55, -4 do
+	for offsetY = 60, -60, -4 do
 		local point = initialHit.Position + Vector3.new(0, offsetY, 0)
 		local nearbyParts = workspace:GetPartBoundsInRadius(point, PENETRATION_RADIUS)
 		for _, part in ipairs(nearbyParts) do

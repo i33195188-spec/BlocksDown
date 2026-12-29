@@ -295,7 +295,8 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 
 	-- Новый attachment экспортирует Destroy; старый адаптер остаётся fallback.
 	if type(destruction.Destroy) == "function" then
-		broken = destruction.Destroy(position, radius, force, isExplosion, surfaceNormal, allowFloorBreak) or 0
+		local destructionMode = kind == "Lightning" and "Lightning" or isExplosion
+		broken = destruction.Destroy(position, radius, force, destructionMode, surfaceNormal, allowFloorBreak) or 0
 	elseif type(destruction.destroyInRadius) == "function" then
 		local result
 		if suppressExplosionFX then
@@ -666,7 +667,7 @@ DestructionEngine.ForceBreakPart = function(part, position, player)
 	local offset = part.Position - position
 	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.yAxis
 	part:ApplyImpulse((direction * 38 + Vector3.new(0, 15, 0)) * part.AssemblyMass)
-	Debris:AddItem(part, 3.2)
+	Debris:AddItem(part, 4.5)
 
 	if player then
 		AchievementManager.record(player, "Voxels", 1)

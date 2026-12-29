@@ -22,6 +22,7 @@ local GLASS_SHARDS_MIN_PER_HIT = 12
 local GLASS_SHARDS_MAX_PER_HIT = 15
 local EXPLOSION_IMPULSE_MULTIPLIER = 2.2
 local EXPLOSION_LIFT_IMPULSE = 3
+type DestructionMode = boolean | string
 
 local MATERIAL_PHYSICS: { [Enum.Material]: PhysicalProperties } = {
 	[Enum.Material.Wood] = PhysicalProperties.new(0.65, 0.60, 0.15, 1.0, 0.5),
@@ -46,7 +47,7 @@ local function scheduleDebrisLifecycle(part: BasePart)
 	part:SetAttribute("DebrisLifecycleStarted", true)
 	part.CanTouch = false
 	part.CastShadow = false
-	Debris:AddItem(part, 3.2)
+	Debris:AddItem(part, 4.5)
 end
 
 
@@ -494,7 +495,12 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
 	local glassAnchor = glassPart:GetClosestPointOnSurface(hitPos)
 	-- Общий бюджет одного Destroy распределяется между всеми задетыми вокселями стекла.
-	local requestedCount = math.random(GLASS_SHARDS_MIN_PER_HIT, GLASS_SHARDS_MAX_PER_HIT)
+	local requestedCount
+	if shardBudget and shardBudget >= 35 then
+		requestedCount = math.random(35, 45)
+	else
+		requestedCount = math.random(GLASS_SHARDS_MIN_PER_HIT, GLASS_SHARDS_MAX_PER_HIT)
+	end
 	local count = shardBudget and math.min(requestedCount, shardBudget) or requestedCount
 	count = math.max(0, count)
 
@@ -527,15 +533,11 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		tri.Parent = Workspace
 		registerGlassShard(tri)
 
-		local scatter = Vector3.new((math.random() - 0.5) * 0.65, -0.15 + math.random() * 0.25, (math.random() - 0.5) * 0.65)
+		local scatter = Vector3.new((math.random() - 0.5) * 0.65, 0.2 + math.random() * 0.6, (math.random() - 0.5) * 0.65)
 		local launch = (outNormal * sideSign * 0.8 + scatter).Unit
-		local lowSpeed = 4.5 + math.random() * 5.0
-		local impulse = launch * lowSpeed * tri.Mass
-		if explosionMultiplier then
-			impulse = impulse * explosionMultiplier + Vector3.new(0, tri.Mass * EXPLOSION_LIFT_IMPULSE, 0)
-		end
-		tri:ApplyImpulse(impulse)
-		tri:ApplyAngularImpulse(Vector3.new(math.random(-12, 12), math.random(-12, 12), math.random(-12, 12)) * tri.Mass)
+		local speed = (explosionMultiplier and math.random(28, 46) or math.random(18, 30))
+		tri.AssemblyLinearVelocity = launch * speed + Vector3.new(0, math.random(8, 18), 0)
+		tri.AssemblyAngularVelocity = Vector3.new(math.random(-16, 16), math.random(-16, 16), math.random(-16, 16))
 
 		scheduleDebrisLifecycle(tri)
 	end
@@ -558,18 +560,29 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 
 	local count = maxAllowed
 
-	local maxSpan = math.max(0.35, math.min(1.3, radius * 0.65))
-	local limitX = math.max(0.18, math.min(maxSpan, s.X * 0.7))
-	local limitY = math.max(0.18, math.min(maxSpan, s.Y * 0.7))
-	local limitZ = math.max(0.18, math.min(maxSpan, s.Z * 0.7))
+	local largeChunks = budgetCount ~= nil and budgetCount >= 35
+	local minChunkSpan = largeChunks and 1.5 or 0.18
+	local maxSpan = largeChunks and 2.5 or math.max(0.35, math.min(1.3, radius * 0.65))
+	local limitX = math.max(minChunkSpan, math.min(maxSpan, s.X * 0.7))
+	local limitY = math.max(minChunkSpan, math.min(maxSpan, s.Y * 0.7))
+	local limitZ = math.max(minChunkSpan, math.min(maxSpan, s.Z * 0.7))
+
+	local function randomSpan(limit: number): number
+		if largeChunks then
+			return minChunkSpan + math.random() * (limit - minChunkSpan)
+		end
+		return minChunkSpan + math.random() * math.max(0.05, limit - minChunkSpan)
+	end
 
 	for i = 1, count do
-		local w1 = 0.18 + math.random() * math.max(0.05, limitX - 0.18)
-		local w2 = 0.18 + math.random() * math.max(0.05, limitY - 0.18)
-		local w3 = 0.18 + math.random() * math.max(0.05, limitZ - 0.18)
+		local w1 = randomSpan(limitX)
+		local w2 = randomSpan(limitY)
+		local w3 = randomSpan(limitZ)
 
 		local scrapSize: Vector3
-		if s.X <= s.Y and s.X <= s.Z then
+		if largeChunks then
+			scrapSize = Vector3.new(w1, w2, w3)
+		elseif s.X <= s.Y and s.X <= s.Z then
 			scrapSize = Vector3.new(math.min(s.X, 1.2), w2, w3)
 		elseif s.Y <= s.X and s.Y <= s.Z then
 			scrapSize = Vector3.new(w1, math.min(s.Y, 1.2), w3)
@@ -597,13 +610,10 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 		local yBoost = (outNormal.Y < -0.5) and -0.4 or (0.35 + math.random() * 0.45)
 		local randomCone = Vector3.new((math.random() - 0.5) * 0.9, yBoost, (math.random() - 0.5) * 0.9)
 		local launchVec = (outNormal * 1.45 + randomCone).Unit
-		local powerScale = (isExplosion and (force * 0.88) or (force * 0.62)) * densityFactor
-		local impulse = launchVec * powerScale * p.Mass
-		if isExplosion then
-			impulse = impulse * EXPLOSION_IMPULSE_MULTIPLIER + Vector3.new(0, p.Mass * EXPLOSION_LIFT_IMPULSE, 0)
-		end
-		p:ApplyImpulse(impulse)
-		p:ApplyAngularImpulse(Vector3.new(math.random(-15, 15), math.random(-15, 15), math.random(-15, 15)) * p.Mass)
+		local baseSpeed = isExplosion and math.random(30, 50) or math.random(20, 34)
+		local speed = baseSpeed * densityFactor * (largeChunks and 0.8 or 1)
+		p.AssemblyLinearVelocity = launchVec * speed + Vector3.new(0, math.random(10, 22), 0)
+		p.AssemblyAngularVelocity = Vector3.new(math.random(-18, 18), math.random(-18, 18), math.random(-18, 18))
 
 		scheduleDebrisLifecycle(p)
 	end
@@ -1158,7 +1168,7 @@ local function checkCollapseAround(center: Vector3, scanRadius: number)
 end
 
 
-function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: number?, isExplosion: boolean?, surfaceNormal: Vector3?, allowFloorBreak: boolean?)
+function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: number?, isExplosion: DestructionMode?, surfaceNormal: Vector3?, allowFloorBreak: boolean?)
 	local power = force or 25
 	local blast = (isExplosion == true) or (isExplosion == "Bomb")
 
@@ -1179,7 +1189,14 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 				onlyGlass = false
 			end
 		end
-		spawnImpactFX(hitPosition, firstColor, math.max(0.55, math.min(1.6, radius / 3.5)), blast, onlyGlass and #hitParts > 0)
+		local lightningBurst = isExplosion == "Lightning"
+		spawnImpactFX(
+			hitPosition,
+			firstColor,
+			math.max(0.55, math.min(1.6, radius / 3.5)),
+			blast or lightningBurst,
+			onlyGlass and #hitParts > 0
+		)
 	end
 
 	if blast then
@@ -1206,7 +1223,7 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		return 0
 	end
 
-	local debrisBudget = blast and 22 or 10
+	local debrisBudget = 40
 	local glassShardsRemaining = debrisBudget
 
 	for idx, part in ipairs(hitParts) do
@@ -1225,12 +1242,13 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 				) or 0
 				debrisBudget = math.max(0, debrisBudget - spawned)
 				glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
-			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 then
+			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 and debrisBudget <= 0 then
 				part:Destroy()
 			else
-				local perPartBudget = math.min(debrisBudget, blast and 8 or 4)
+				local perPartBudget = debrisBudget
 				debrisBudget -= perPartBudget
-				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, perPartBudget, nil, allowFloorBreak)
+				local debrisBlast = blast or isExplosion == "Lightning"
+				fracturePartRealistic(part, hitPosition, radius, power, debrisBlast, surfaceNormal, perPartBudget, nil, allowFloorBreak)
 			end
 		end
 	end
