@@ -489,7 +489,7 @@ local function isGlassPart(part: BasePart): boolean
 	return part.Material == Enum.Material.Glass or part.Transparency > 0.2
 end
 
-local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?, explosionMultiplier: number?, shardBudget: number?)
+local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vector3, holeRadius: number, surfaceNormal: Vector3?, explosionMultiplier: number?, shardBudget: number?, velocityScale: number?)
 	local outNormal = (surfaceNormal and surfaceNormal.Magnitude > 0.1) and surfaceNormal.Unit or findOpenAirDirection(hitPos)
 	local size = glassPart.Size
 	local exactThickness = math.max(0.05, math.min(size.X, size.Y, size.Z))
@@ -532,7 +532,7 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		local scatter = Vector3.new((math.random() - 0.5) * 0.65, 0.2 + math.random() * 0.6, (math.random() - 0.5) * 0.65)
 		local launch = (outNormal * sideSign * 0.8 + scatter).Unit
 		local speed = (explosionMultiplier and math.random(28, 46) or math.random(18, 30))
-		tri.AssemblyLinearVelocity = launch * speed + Vector3.new(0, math.random(8, 18), 0)
+		tri.AssemblyLinearVelocity = (launch * speed + Vector3.new(0, math.random(8, 18), 0)) * (velocityScale or 1)
 		tri.AssemblyAngularVelocity = Vector3.new(math.random(-16, 16), math.random(-16, 16), math.random(-16, 16))
 
 		scheduleDebrisLifecycle(tri)
@@ -540,9 +540,9 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 	return count
 end
 
-local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, budgetCount: number?, glassShardBudget: number?)
+local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, budgetCount: number?, glassShardBudget: number?, velocityScale: number?)
 	if isGlassPart(srcPart) then
-		return spawnTriangleGlassShardsInHole(srcPart, hitPos, radius, surfaceNormal, isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil, glassShardBudget)
+		return spawnTriangleGlassShardsInHole(srcPart, hitPos, radius, surfaceNormal, isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil, glassShardBudget, velocityScale)
 	end
 
 	local maxAllowed = budgetCount or (isExplosion and 12 or 5)
@@ -585,7 +585,7 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 		local launchVec = (outNormal * 1.45 + randomCone).Unit
 		local baseSpeed = isExplosion and math.random(30, 50) or math.random(20, 34)
 		local speed = baseSpeed * densityFactor
-		p.AssemblyLinearVelocity = launchVec * speed + Vector3.new(0, math.random(10, 22), 0)
+		p.AssemblyLinearVelocity = (launchVec * speed + Vector3.new(0, math.random(10, 22), 0)) * (velocityScale or 1)
 		p.AssemblyAngularVelocity = Vector3.new(math.random(-18, 18), math.random(-18, 18), math.random(-18, 18))
 
 		scheduleDebrisLifecycle(p)
@@ -719,7 +719,7 @@ local function carveOriginalBlock(part: BasePart, cutMin: Vector3, cutMax: Vecto
 end
 
 
-local function spawnCarvedDebris(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+local function spawnCarvedDebris(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, velocityScale: number?): number
 	if isGlassPart(part) then
 		return spawnTriangleGlassShardsInHole(
 			part,
@@ -727,15 +727,16 @@ local function spawnCarvedDebris(part: BasePart, hitPos: Vector3, radius: number
 			radius,
 			surfaceNormal,
 			isExplosion and EXPLOSION_IMPULSE_MULTIPLIER or nil,
-			glassShardBudget
+			glassShardBudget,
+			velocityScale
 		) or 0
 	end
-	return spawnClumpedVoxelScraps(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget) or 0
+	return spawnClumpedVoxelScraps(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget, velocityScale) or 0
 end
 
 
 -- Для небольших и не прямоугольных деталей используется исходная сетка не более 4×4×4.
-local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, velocityScale: number?): number
 	local partSize = part.Size
 	local partCFrame = part.CFrame
 	local divX = math.clamp(math.ceil(partSize.X / VOXEL_SIZE), 1, 4)
@@ -770,7 +771,7 @@ local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: numb
 		return 0
 	end
 
-	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget, velocityScale)
 	for _, localPosition in ipairs(survivingCells) do
 		createRemainingBox(part, localPosition - cellSize * 0.5, localPosition + cellSize * 0.5, 0.01)
 	end
@@ -779,29 +780,29 @@ local function shatterOriginalGrid(part: BasePart, hitPos: Vector3, radius: numb
 end
 
 
-local function carveOriginalPart(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?): number
+local function carveOriginalPart(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, velocityScale: number?): number
 	local localHit = part.CFrame:PointToObjectSpace(hitPos)
 	local cutMin, cutMax = getCutBounds(part, localHit, radius)
 	if not cutMin or not cutMax then
 		return 0
 	end
 
-	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	local spawned = spawnCarvedDebris(part, hitPos, radius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget, velocityScale)
 	carveOriginalBlock(part, cutMin, cutMax, hitPos, radius)
 	return spawned
 end
 
 
-local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, allowFloorBreak: boolean?): number
+local function fracturePartRealistic(part: BasePart, hitPos: Vector3, radius: number, force: number, isExplosion: boolean, surfaceNormal: Vector3?, scrapBudget: number?, glassShardBudget: number?, allowFloorBreak: boolean?, velocityScale: number?): number
 	if isProtectedWorldObject(part, allowFloorBreak) or not part.Parent then
 		return 0
 	end
 
 	local effectiveRadius = getEffectiveRadius(part, radius, isExplosion)
 	if part:IsA("Part") and part.Shape == Enum.PartType.Block then
-		return carveOriginalPart(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+		return carveOriginalPart(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget, velocityScale)
 	end
-	return shatterOriginalGrid(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget)
+	return shatterOriginalGrid(part, hitPos, effectiveRadius, force, isExplosion, surfaceNormal, scrapBudget, glassShardBudget, velocityScale)
 end
 
 
@@ -1229,16 +1230,18 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		return 0
 	end
 
+	local lightning = isExplosion == "Lightning"
 	local maxDebris = heavyBlast and 35 or (blast and 12 or 8)
-	local debrisBudget = maxDebris
+	local debrisBudget = lightning and math.max(1, math.ceil(maxDebris / 3)) or maxDebris
 
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
 			local debrisBlast = blast or isExplosion == "Lightning"
-			local perPartBudget = math.min(
-				debrisBudget,
-				estimateDebrisCount(part, hitPosition, radius, debrisBlast, maxDebris)
-			)
+			local estimatedCount = estimateDebrisCount(part, hitPosition, radius, debrisBlast, maxDebris)
+			if lightning and estimatedCount > 0 then
+				estimatedCount = math.max(1, math.ceil(estimatedCount / 3))
+			end
+			local perPartBudget = math.min(debrisBudget, estimatedCount)
 			if isGlassPart(part) then
 				local spawned = fracturePartRealistic(
 					part,
@@ -1249,7 +1252,8 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 					surfaceNormal,
 					0,
 					perPartBudget,
-					allowFloorBreak
+					allowFloorBreak,
+					lightning and (1 / 3) or 1
 				) or 0
 				debrisBudget = math.max(0, debrisBudget - spawned)
 			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 and debrisBudget <= 0 then
@@ -1264,7 +1268,8 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 					surfaceNormal,
 					perPartBudget,
 					nil,
-					allowFloorBreak
+					allowFloorBreak,
+					lightning and (1 / 3) or 1
 				) or 0
 				debrisBudget = math.max(0, debrisBudget - spawned)
 			end
