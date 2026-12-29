@@ -232,8 +232,8 @@ function CameraController.initialize(localPlayer, gameSettings)
 		camera.CFrame = smoothedCameraCFrame
 
 		local strafe = math.clamp(humanoid.MoveDirection:Dot(camera.CFrame.RightVector), -1, 1)
-		local targetTilt = -strafe * (sprintActive and math.rad(3) or math.rad(1.25))
-		local tiltInterpolation = 1 - math.exp(-deltaTime * 8)
+		local targetTilt = -strafe * (sprintActive and math.rad(5) or math.rad(2))
+		local tiltInterpolation = 1 - math.exp(-deltaTime * 10)
 		strafeTilt += (targetTilt - strafeTilt) * tiltInterpolation
 
 		if settings.WalkBob and humanoid.MoveDirection.Magnitude > 0.1 then
@@ -249,11 +249,11 @@ function CameraController.initialize(localPlayer, gameSettings)
 
 		if settings.CameraShake and shakeTime > 0 then
 			shakeTime -= deltaTime
-			local strength = shakeStrength * math.max(shakeTime, 0)
+			local strength = shakeStrength * math.clamp(shakeTime / 0.35, 0, 1)
 			local shakeOffset = CFrame.fromEulerAngles(
-				math.sin(shakeTime * 47) * strength * 0.02,
-				math.sin(shakeTime * 53) * strength * 0.02,
-				math.sin(shakeTime * 59) * strength * 0.03
+				math.sin(shakeTime * 58) * strength * 0.04,
+				math.sin(shakeTime * 64) * strength * 0.035,
+				math.sin(shakeTime * 72) * strength * 0.05
 			)
 			camera.CFrame *= shakeOffset
 		end

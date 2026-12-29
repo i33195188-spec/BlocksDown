@@ -129,6 +129,7 @@ function AchievementManager.record(player, eventName, amount, metadata)
 	end
 
 	checkPlayer(player)
+	return data.Stats[eventName] or 0
 end
 
 

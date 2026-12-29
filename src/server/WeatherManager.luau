@@ -11,7 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 6
+local PENETRATION_RADIUS = 6.5
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -231,30 +231,39 @@ local function penetrateVertically(player, initialHit)
 	local destroyed = 0
 	local lastPosition = initialHit.Position
 
-	for offsetY = 50, -50, -4 do
+	local warnedAboutVoxelFailure = false
+	for offsetY = 55, -55, -4 do
 		local point = initialHit.Position + Vector3.new(0, offsetY, 0)
 		local nearbyParts = workspace:GetPartBoundsInRadius(point, PENETRATION_RADIUS)
-		local targetPart = nil
 		for _, part in ipairs(nearbyParts) do
-			if part:IsA("BasePart") and not isProtectedPart(part) then
-				targetPart = part
-				break
-			end
-		end
+			if part:IsA("BasePart") and part.Parent and not isProtectedPart(part) then
+				local success, broken = pcall(
+					DestructionEngine.DestroyAt,
+					point,
+					PENETRATION_RADIUS,
+					"High",
+					part,
+					"Lightning",
+					Vector3.new(0, -1, 0),
+					player,
+					false
+				)
+				if not success then
+					if not warnedAboutVoxelFailure then
+						warn("BlocksDown: lightning voxel destruction failed: " .. tostring(broken))
+						warnedAboutVoxelFailure = true
+					end
+					broken = 0
+				end
 
-		local broken = DestructionEngine.DestroyAt(
-			point,
-			PENETRATION_RADIUS,
-			"High",
-			targetPart,
-			"Lightning",
-			Vector3.new(0, -1, 0),
-			player,
-			false
-		)
-		if broken > 0 then
-			destroyed += broken
-			lastPosition = point
+				if broken > 0 then
+					destroyed += broken
+					lastPosition = point
+				elseif part.Parent and DestructionEngine.ForceBreakPart(part, point, player) then
+					destroyed += 1
+					lastPosition = point
+				end
+			end
 		end
 		task.wait(0.02)
 	end

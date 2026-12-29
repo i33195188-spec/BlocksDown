@@ -181,6 +181,8 @@ local function useWeapon(altClick)
 
 	if cameraController and definition.Kind == "Melee" then
 		cameraController.addShake(0.45, 0.18)
+	elseif cameraController and cameraController.addShake then
+		cameraController.addShake(definition.Kind == "Rocket" and 0.9 or 0.3, 0.2)
 	end
 end
 

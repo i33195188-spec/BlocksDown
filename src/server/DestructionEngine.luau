@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
 
 local AchievementManager = require(script.Parent.AchievementManager)
 local NPCManager = require(script.Parent.NPCManager)
@@ -312,14 +313,10 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 	if player then
 		if broken > 0 then
 			local damage = broken * 100 + math.round(radius * 50)
-			local currentCash = player:GetAttribute("DamageCash")
-			if type(currentCash) ~= "number" then
-				currentCash = 0
-			end
-			player:SetAttribute("DamageCash", currentCash + damage)
 			AchievementManager.record(player, "Voxels", broken)
 			AchievementManager.record(player, "VoxelsSingle", broken)
-			AchievementManager.record(player, "Damage", damage)
+			local damageTotal = AchievementManager.record(player, "Damage", damage)
+			player:SetAttribute("DamageCash", damageTotal)
 			AchievementManager.record(player, "DamageSingle", damage)
 			if materialName then
 				AchievementManager.record(player, "Material_" .. materialName, broken)
@@ -650,6 +647,36 @@ DestructionEngine.TriggerExplosion = TriggerExplosion
 -- Публичные серверные примитивы для погодных эффектов и других инструментов.
 DestructionEngine.DestroyAt = function(position, radius, quality, part, kind, surfaceNormal, player, allowFloorBreak)
 	return destroyAt(position, radius, normalizeQuality(quality), part, kind, true, surfaceNormal, player, allowFloorBreak)
+end
+
+
+DestructionEngine.ForceBreakPart = function(part, position, player)
+	if not part or not part:IsA("BasePart") or not part.Parent or typeof(position) ~= "Vector3"
+		or isExplosionProtectedPart(part, false) then
+		return false
+	end
+
+	local volume = part.Size.X * part.Size.Y * part.Size.Z
+	local damage = math.max(100, math.round(volume * 25))
+	part.Anchored = false
+	part:BreakJoints()
+	part.CanTouch = false
+	part.CastShadow = false
+	part:SetAttribute("IsDebrisShard", true)
+	local offset = part.Position - position
+	local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.yAxis
+	part:ApplyImpulse((direction * 38 + Vector3.new(0, 15, 0)) * part.AssemblyMass)
+	Debris:AddItem(part, 3.2)
+
+	if player then
+		AchievementManager.record(player, "Voxels", 1)
+		AchievementManager.record(player, "VoxelsSingle", 1)
+		local damageTotal = AchievementManager.record(player, "Damage", damage)
+		player:SetAttribute("DamageCash", damageTotal)
+		AchievementManager.record(player, "DamageSingle", damage)
+		NPCManager.notify("Damage", position, player)
+	end
+	return true
 end
 
 

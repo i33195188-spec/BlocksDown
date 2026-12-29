@@ -16,7 +16,7 @@ local PLAYER_GROUP = "Players"
 
 local VOXEL_SIZE = 1.0
 local MIN_REMAINING_SIZE = 0.2
-local MAX_ACTIVE_CHUNKS = 450
+local MAX_ACTIVE_CHUNKS = 180
 local MAX_GLASS_SHARDS = 40
 local GLASS_SHARDS_MIN_PER_HIT = 12
 local GLASS_SHARDS_MAX_PER_HIT = 15
@@ -39,86 +39,29 @@ local activeScrapsQueue: { BasePart } = {}
 local activeGlassQueue: { BasePart } = {}
 
 
-local function fadeDebris(part: BasePart)
-	if not part.Parent or part:GetAttribute("DebrisFading") then
-		return
-	end
-	part:SetAttribute("DebrisFading", true)
-	local tween = TweenService:Create(part, TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		Size = Vector3.zero,
-		Transparency = 1,
-	})
-	tween:Play()
-	task.delay(1.6, function()
-		if part.Parent then
-			part:Destroy()
-		end
-	end)
-end
-
-
 local function scheduleDebrisLifecycle(part: BasePart)
 	if part:GetAttribute("DebrisLifecycleStarted") then
 		return
 	end
 	part:SetAttribute("DebrisLifecycleStarted", true)
-	local landed = false
-	local touchConnection = nil
-
-	local function onLanded()
-		if landed or not part.Parent then
-			return
-		end
-		landed = true
-		if touchConnection then
-			touchConnection:Disconnect()
-			touchConnection = nil
-		end
-		task.delay(8 + math.random() * 2, function()
-			fadeDebris(part)
-		end)
-	end
-
-	touchConnection = part.Touched:Connect(function(other)
-		if other and other:IsA("BasePart") and other.Anchored and other ~= part and other.Position.Y < part.Position.Y - 0.1 then
-			onLanded()
-		end
-	end)
-
-	-- Если частица уже лежит на земле, Touched мог сработать до подключения.
-	task.delay(0.5, function()
-		if landed or not part.Parent then
-			return
-		end
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { part }
-		local origin = part.Position - Vector3.new(0, part.Size.Y * 0.5 + 0.05, 0)
-		local hit = workspace:Raycast(origin, Vector3.new(0, -0.4, 0), params)
-		if hit then
-			onLanded()
-		end
-	end)
-
-	-- Страховка для частиц, улетевших за карту: удаление всё равно плавное.
-	task.delay(14 + math.random() * 4, function()
-		if touchConnection then
-			touchConnection:Disconnect()
-			touchConnection = nil
-		end
-		if not landed then
-			fadeDebris(part)
-		end
-	end)
+	part.CanTouch = false
+	part.CastShadow = false
+	Debris:AddItem(part, 3.2)
 end
 
 
 local function registerAndTrim(queue: { BasePart }, item: BasePart, limit: number)
+	for index = #queue, 1, -1 do
+		local queuedPart = queue[index]
+		if not queuedPart or not queuedPart.Parent then
+			table.remove(queue, index)
+		end
+	end
 	table.insert(queue, item)
 	while #queue > limit do
 		local oldest = table.remove(queue, 1)
 		if oldest and oldest.Parent then
-			scheduleDebrisLifecycle(oldest)
+			oldest:Destroy()
 		end
 	end
 end
@@ -577,6 +520,7 @@ local function spawnTriangleGlassShardsInHole(glassPart: BasePart, hitPos: Vecto
 		tri.Reflectance = 0.38
 		tri.CanCollide = true
 		tri.CanTouch = false
+		tri.CastShadow = false
 		tri.CanQuery = false
 		tri.CollisionGroup = DUST_GROUP
 		applyPhysicalProperties(tri)
@@ -643,6 +587,7 @@ local function spawnClumpedVoxelScraps(srcPart: BasePart, hitPos: Vector3, radiu
 		p.CFrame = (srcPart.CFrame.Rotation + safeSpawnOrigin + offset) * CFrame.Angles(math.random() * 0.5, math.random() * 0.5, math.random() * 0.5)
 		p.CollisionGroup = DUST_GROUP
 		p.CanCollide = true
+		p.CanTouch = false
 		p.CanQuery = false
 		copyProps(srcPart, p, isExplosion and (i % 2 == 0))
 		p.Parent = Workspace
@@ -1005,7 +950,7 @@ local function bindFallingBreak(part: BasePart, fallState)
 end
 
 
-local function checkCollapseAround(center: Vector3, scanRadius: number)
+local function performCollapseAround(center: Vector3, scanRadius: number)
 	local boxSize = Vector3.new(scanRadius * 2, scanRadius * 2.5, scanRadius * 2)
 	local nearby = Workspace:GetPartBoundsInBox(CFrame.new(center), boxSize)
 	local nodes: { BasePart } = {}
@@ -1186,6 +1131,33 @@ local function checkCollapseAround(center: Vector3, scanRadius: number)
 end
 
 
+local collapseRequests = {}
+local COLLAPSE_DEBOUNCE = 0.12
+local COLLAPSE_CELL_SIZE = 24
+
+local function checkCollapseAround(center: Vector3, scanRadius: number)
+	local cellX = math.floor(center.X / COLLAPSE_CELL_SIZE)
+	local cellY = math.floor(center.Y / COLLAPSE_CELL_SIZE)
+	local cellZ = math.floor(center.Z / COLLAPSE_CELL_SIZE)
+	local key = string.format("%d:%d:%d", cellX, cellY, cellZ)
+	local request = collapseRequests[key]
+	if request then
+		request.Radius = math.max(request.Radius, scanRadius + (center - request.Center).Magnitude)
+		return
+	end
+
+	request = { Center = center, Radius = scanRadius }
+	collapseRequests[key] = request
+	task.delay(COLLAPSE_DEBOUNCE, function()
+		if collapseRequests[key] ~= request then
+			return
+		end
+		collapseRequests[key] = nil
+		performCollapseAround(request.Center, request.Radius)
+	end)
+end
+
+
 function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: number?, isExplosion: boolean?, surfaceNormal: Vector3?, allowFloorBreak: boolean?)
 	local power = force or 25
 	local blast = (isExplosion == true) or (isExplosion == "Bomb")
@@ -1234,19 +1206,30 @@ function VoxelDestruction.Destroy(hitPosition: Vector3, radius: number, force: n
 		return 0
 	end
 
-	local totalScrapBudget = blast and 26 or 10
-	local glassShardsRemaining = math.random(GLASS_SHARDS_MIN_PER_HIT, GLASS_SHARDS_MAX_PER_HIT)
+	local debrisBudget = blast and 22 or 10
+	local glassShardsRemaining = debrisBudget
 
 	for idx, part in ipairs(hitParts) do
 		if part.Parent then
 			if isGlassPart(part) then
-				local spawned = fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, 0, glassShardsRemaining, allowFloorBreak) or 0
+				local spawned = fracturePartRealistic(
+					part,
+					hitPosition,
+					radius,
+					power,
+					blast,
+					surfaceNormal,
+					0,
+					math.min(glassShardsRemaining, debrisBudget),
+					allowFloorBreak
+				) or 0
+				debrisBudget = math.max(0, debrisBudget - spawned)
 				glassShardsRemaining = math.max(0, glassShardsRemaining - spawned)
 			elseif idx > 32 and (part.Position - hitPosition).Magnitude < radius * 0.5 then
 				part:Destroy()
 			else
-				local perPartBudget = (totalScrapBudget > 0) and math.min(totalScrapBudget, blast and 8 or 4) or 0
-				totalScrapBudget -= perPartBudget
+				local perPartBudget = math.min(debrisBudget, blast and 8 or 4)
+				debrisBudget -= perPartBudget
 				fracturePartRealistic(part, hitPosition, radius, power, blast, surfaceNormal, perPartBudget, nil, allowFloorBreak)
 			end
 		end

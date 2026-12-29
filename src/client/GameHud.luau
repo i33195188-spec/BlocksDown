@@ -29,20 +29,21 @@ function GameHud.create(player)
 
 	local damageCash = Instance.new("Frame")
 	damageCash.Name = "DamageCash"
-	damageCash.Position = UDim2.new(0, 16, 0, 62)
-	damageCash.Size = UDim2.new(0, 270, 0, 64)
+	damageCash.Position = UDim2.new(0, 16, 0, 58)
+	damageCash.Size = UDim2.new(0, 195, 0, 46)
 	damageCash.BackgroundColor3 = Color3.fromRGB(22, 24, 28)
 	damageCash.BackgroundTransparency = 0.15
 	damageCash.BorderSizePixel = 0
 	damageCash.ZIndex = 20
+	damageCash.Visible = false
 	damageCash.Parent = screenGui
 	Theme.addCorner(damageCash, 7)
 	Theme.addStroke(damageCash, Color3.fromRGB(255, 175, 0), 0, 2.5)
 
 	local cashAccent = Instance.new("Frame")
 	cashAccent.Name = "ConstructionAccent"
-	cashAccent.Position = UDim2.fromOffset(8, 8)
-	cashAccent.Size = UDim2.new(0, 3, 1, -16)
+	cashAccent.Position = UDim2.fromOffset(6, 6)
+	cashAccent.Size = UDim2.new(0, 3, 1, -12)
 	cashAccent.BackgroundColor3 = Color3.fromRGB(255, 175, 0)
 	cashAccent.BorderSizePixel = 0
 	cashAccent.ZIndex = 21
@@ -55,11 +56,11 @@ function GameHud.create(player)
 	local damageHeader = Instance.new("TextLabel")
 	damageHeader.Name = "Header"
 	damageHeader.BackgroundTransparency = 1
-	damageHeader.Position = UDim2.fromOffset(18, 5)
-	damageHeader.Size = UDim2.new(1, -28, 0, 17)
+	damageHeader.Position = UDim2.fromOffset(14, 3)
+	damageHeader.Size = UDim2.new(1, -20, 0, 13)
 	damageHeader.Font = Theme.Fonts.Black
 	damageHeader.Text = "НАНЕСЁННЫЙ УЩЕРБ"
-	damageHeader.TextSize = 11
+	damageHeader.TextSize = 9
 	damageHeader.TextXAlignment = Enum.TextXAlignment.Left
 	damageHeader.TextColor3 = Color3.fromRGB(210, 180, 125)
 	damageHeader.ZIndex = 22
@@ -68,10 +69,10 @@ function GameHud.create(player)
 	local damageCashLabel = Instance.new("TextLabel")
 	damageCashLabel.Name = "Amount"
 	damageCashLabel.BackgroundTransparency = 1
-	damageCashLabel.Position = UDim2.fromOffset(18, 21)
-	damageCashLabel.Size = UDim2.new(1, -28, 0, 38)
+	damageCashLabel.Position = UDim2.fromOffset(14, 15)
+	damageCashLabel.Size = UDim2.new(1, -20, 0, 27)
 	damageCashLabel.Font = Theme.Fonts.Black
-	damageCashLabel.TextSize = 30
+	damageCashLabel.TextSize = 21
 	damageCashLabel.TextXAlignment = Enum.TextXAlignment.Left
 	damageCashLabel.TextColor3 = Color3.fromRGB(80, 255, 115)
 	damageCashLabel.Text = "$ 0"
@@ -92,8 +93,8 @@ function GameHud.create(player)
 		local floatingCash = Instance.new("TextLabel")
 		floatingCash.Name = "DamageCashGain"
 		floatingCash.BackgroundTransparency = 1
-		floatingCash.Position = UDim2.new(0, 288, 0, 82)
-		floatingCash.Size = UDim2.fromOffset(145, 28)
+		floatingCash.Position = UDim2.new(0, 222, 0, 76)
+		floatingCash.Size = UDim2.fromOffset(120, 25)
 		floatingCash.Font = Theme.Fonts.Black
 		floatingCash.Text = "+$" .. formatCash(amount)
 		floatingCash.TextSize = 18
@@ -104,7 +105,7 @@ function GameHud.create(player)
 		floatingCash.ZIndex = 24
 		floatingCash.Parent = screenGui
 		local floatTween = TweenService:Create(floatingCash, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Position = UDim2.new(0, 288, 0, 48),
+			Position = UDim2.new(0, 222, 0, 48),
 			TextTransparency = 1,
 			TextStrokeTransparency = 1,
 		})
@@ -276,6 +277,7 @@ function GameHud.create(player)
 	end
 	function api.setInGame(value)
 		inGame = value == true
+		damageCash.Visible = inGame and player.Character ~= nil
 		topRight.Visible = inGame
 		hints.Visible = inGame
 		fuelFrame.Visible = inGame
@@ -327,6 +329,12 @@ function GameHud.create(player)
 	end)
 	achievementsButton.Activated:Connect(api.toggleAchievements)
 
+	player.CharacterAdded:Connect(function()
+		damageCash.Visible = inGame
+	end)
+	player.CharacterRemoving:Connect(function()
+		damageCash.Visible = false
+	end)
 	api.setInGame(false)
 	api.setFuel(100)
 	return api
