@@ -28,7 +28,7 @@ local WEAPON_MODEL_CONFIG = {
 	},
 	[5] = {
 		Name = "RPG",
-		Transform = CFrame.new(1.0, -0.65, -1.7),
+		Transform = CFrame.new(1.0, -0.65, -1.7) * CFrame.Angles(0, math.rad(180), 0),
 		AlignLongestAxisToForward = true,
 	},
 }
@@ -294,6 +294,74 @@ local function setModelTransform(target)
 end
 
 
+local function spawnRpgExhaust()
+	if not currentModel or not currentModel.Parent or not camera then
+		return
+	end
+	local success, boundsCFrame, boundsSize = pcall(function()
+		return currentModel:GetBoundingBox()
+	end)
+	if not success or not boundsCFrame or not boundsSize then
+		return
+	end
+
+	local lookDirection = camera.CFrame.LookVector
+	local exhaustPosition = boundsCFrame.Position - lookDirection * (boundsSize.Z * 0.5)
+	local exhaust = Instance.new("Part")
+	exhaust.Name = "RPGViewModelExhaust"
+	exhaust.Size = Vector3.new(0.1, 0.1, 0.1)
+	exhaust.Transparency = 1
+	exhaust.Anchored = true
+	exhaust.CanCollide = false
+	exhaust.CanQuery = false
+	exhaust.CanTouch = false
+	exhaust.CFrame = CFrame.lookAt(exhaustPosition, exhaustPosition + lookDirection)
+	exhaust.Parent = camera
+
+	local flame = Instance.new("ParticleEmitter")
+	flame.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 150)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 120, 25)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 35, 10)),
+	})
+	flame.Lifetime = NumberRange.new(0.25, 0.5)
+	flame.Speed = NumberRange.new(8, 16)
+	flame.SpreadAngle = Vector2.new(14, 14)
+	flame.EmissionDirection = Enum.NormalId.Back
+	flame.LightEmission = 1
+	flame.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 2.2),
+		NumberSequenceKeypoint.new(0.45, 1.2),
+		NumberSequenceKeypoint.new(1, 0.05),
+	})
+	flame.Parent = exhaust
+	flame:Emit(70)
+
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Color = ColorSequence.new(Color3.fromRGB(85, 82, 78), Color3.fromRGB(35, 34, 33))
+	smoke.Lifetime = NumberRange.new(0.45, 0.9)
+	smoke.Speed = NumberRange.new(5, 11)
+	smoke.SpreadAngle = Vector2.new(22, 22)
+	smoke.EmissionDirection = Enum.NormalId.Back
+	smoke.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.8),
+		NumberSequenceKeypoint.new(1, 2.4),
+	})
+	smoke.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	smoke.Parent = exhaust
+	smoke:Emit(32)
+
+	task.delay(1.25, function()
+		if exhaust.Parent then
+			exhaust:Destroy()
+		end
+	end)
+end
+
+
 local function buildModel(index)
 	cancelSledgeAnimation()
 	if currentModel then
@@ -442,9 +510,12 @@ function ViewModel.playAction(index)
 		return
 	end
 	cancelSledgeAnimation()
-	local strength = index == 5 and 0.9 or (index == 2 and 0.65 or 0.35)
+	local strength = index == 5 and 2.1 or (index == 2 and 0.65 or 0.35)
 	animationValues.Recoil.Value = strength
-	tweenValue("Recoil", 0, index == 2 and 0.3 or 0.18)
+	tweenValue("Recoil", 0, index == 5 and 0.36 or (index == 2 and 0.3 or 0.18))
+	if index == 5 then
+		spawnRpgExhaust()
+	end
 end
 
 

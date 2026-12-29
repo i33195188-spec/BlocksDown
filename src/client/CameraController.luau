@@ -6,6 +6,8 @@
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CameraController = {}
 
@@ -36,6 +38,113 @@ local sprintActive = false
 local crouchActive = false
 local fovTween = nil
 local cameraOffsetTween = nil
+local concussionBlur = nil
+local concussionGui = nil
+local concussionEdges = {}
+local concussionTweens = {}
+local concussionVersion = 0
+
+
+local function initializeConcussionEffects()
+	if concussionBlur and concussionGui then
+		return
+	end
+
+	concussionBlur = Instance.new("BlurEffect")
+	concussionBlur.Name = "BlocksDownConcussionBlur"
+	concussionBlur.Size = 0
+	concussionBlur.Parent = Lighting
+
+	concussionGui = Instance.new("ScreenGui")
+	concussionGui.Name = "BlocksDownConcussion"
+	concussionGui.ResetOnSpawn = false
+	concussionGui.IgnoreGuiInset = true
+	concussionGui.DisplayOrder = 1000
+	concussionGui.Enabled = false
+	concussionGui.Parent = player:WaitForChild("PlayerGui")
+
+	local red = Color3.fromRGB(220, 20, 20)
+	local edges = {
+		{ Name = "Left", Position = UDim2.fromScale(0, 0), Size = UDim2.fromScale(0.18, 1), Rotation = 0 },
+		{ Name = "Right", Position = UDim2.fromScale(0.82, 0), Size = UDim2.fromScale(0.18, 1), Rotation = 180 },
+		{ Name = "Top", Position = UDim2.fromScale(0, 0), Size = UDim2.fromScale(1, 0.18), Rotation = 90 },
+		{ Name = "Bottom", Position = UDim2.fromScale(0, 0.82), Size = UDim2.fromScale(1, 0.18), Rotation = 270 },
+	}
+	for _, edge in ipairs(edges) do
+		local frame = Instance.new("Frame")
+		frame.Name = edge.Name
+		frame.BackgroundColor3 = red
+		frame.BackgroundTransparency = 1
+		frame.BorderSizePixel = 0
+		frame.Position = edge.Position
+		frame.Size = edge.Size
+		frame.ZIndex = 100
+		frame.Parent = concussionGui
+
+		local gradient = Instance.new("UIGradient")
+		gradient.Color = ColorSequence.new(red)
+		gradient.Rotation = edge.Rotation
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		gradient.Parent = frame
+		table.insert(concussionEdges, frame)
+	end
+end
+
+
+local function playConcussionEffect()
+	initializeConcussionEffects()
+	concussionVersion += 1
+	local version = concussionVersion
+	for _, tween in ipairs(concussionTweens) do
+		tween:Cancel()
+	end
+	table.clear(concussionTweens)
+
+	concussionGui.Enabled = true
+	concussionBlur.Size = 18
+	local fadeInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local blurTween = TweenService:Create(concussionBlur, fadeInfo, { Size = 0 })
+	table.insert(concussionTweens, blurTween)
+	for _, edge in ipairs(concussionEdges) do
+		edge.BackgroundTransparency = 0.35
+		local edgeTween = TweenService:Create(edge, fadeInfo, { BackgroundTransparency = 1 })
+		table.insert(concussionTweens, edgeTween)
+		edgeTween:Play()
+	end
+	blurTween.Completed:Once(function(playbackState)
+		if playbackState == Enum.PlaybackState.Completed and concussionVersion == version then
+			concussionGui.Enabled = false
+		end
+	end)
+	blurTween:Play()
+end
+
+
+local function listenForConcussionEvents()
+	task.spawn(function()
+		for _ = 1, 30 do
+			local remotes = ReplicatedStorage:FindFirstChild("BlocksDownRemotes")
+			local remote = remotes and remotes:FindFirstChild("ConcussionFX")
+			if remote and remote:IsA("RemoteEvent") then
+				remote.OnClientEvent:Connect(function(position)
+					if typeof(position) ~= "Vector3" then
+						return
+					end
+					local character = player.Character
+					local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
+					if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= 18 then
+						playConcussionEffect()
+					end
+				end)
+				return
+			end
+			task.wait(0.5)
+		end
+	end)
+end
 
 
 -- Полная прозрачность или видимость всех частей персонажа.
@@ -75,6 +184,8 @@ function CameraController.initialize(localPlayer, gameSettings)
 	camera.CameraType = Enum.CameraType.Custom
 	camera.FieldOfView = settings.Fov
 	UserInputService.MouseDeltaSensitivity = settings.MouseSensitivity
+	initializeConcussionEffects()
+	listenForConcussionEvents()
 
 	if player.Character then
 		setCharacterTransparency(player.Character, 1)

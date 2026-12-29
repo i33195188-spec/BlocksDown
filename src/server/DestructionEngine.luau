@@ -49,6 +49,7 @@ local DestructionEngine = {}
 
 local actionRemote = nil
 local explosionRemote = nil
+local concussionRemote = nil
 local TriggerExplosion = nil
 local C4_EXPLOSION_RADIUS = 9.5
 local BARREL_EXPLOSION_RADIUS = 8.5
@@ -60,6 +61,8 @@ local plankPoints = {}
 local cooldowns = {}
 local fires = {}
 local barrelDetonating = {}
+local debrisImpactConnections = {}
+local debrisImpactCooldowns = {}
 local detonateBarrel = nil
 local detonateBarrelsInRadius = nil
 local explosionWatcherStarted = false
@@ -381,6 +384,38 @@ local function getExplosionRemote()
 end
 
 
+local function getConcussionRemote()
+	if concussionRemote then
+		return concussionRemote
+	end
+	local remotes = ReplicatedStorage:FindFirstChild("BlocksDownRemotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "BlocksDownRemotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	concussionRemote = remotes:FindFirstChild("ConcussionFX")
+	if not concussionRemote then
+		concussionRemote = Instance.new("RemoteEvent")
+		concussionRemote.Name = "ConcussionFX"
+		concussionRemote.Parent = remotes
+	end
+	return concussionRemote
+end
+
+
+local function notifyNearbyConcussion(position, radius)
+	local remote = getConcussionRemote()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
+		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= radius then
+			remote:FireClient(player, position)
+		end
+	end
+end
+
+
 local function isExplosionProtectedPart(part, allowFloorBreak)
 	local destruction = getVoxelDestruction()
 	if destruction and type(destruction.IsProtected) == "function" and destruction.IsProtected(part, allowFloorBreak) then
@@ -417,16 +452,52 @@ end
 local function spawnExplosionVisual(position, radius)
 	local isMajorExplosion = radius >= 8
 
+	local anchor = Instance.new("Part")
+	anchor.Name = "VoxelEffect"
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CFrame = CFrame.new(position)
+	anchor.Parent = workspace
+
 	-- Короткая яркая вспышка ровно на 0.15 секунды.
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 190, 70)
 	light.Brightness = isMajorExplosion and 14 or 8
 	light.Range = isMajorExplosion and 60 or 30
-	light.CFrame = CFrame.new(position)
-	light.Parent = workspace
+	light.Parent = anchor
 	task.delay(0.15, function()
 		if light.Parent then
 			light:Destroy()
+		end
+	end)
+
+	-- Короткий неоновый огненный шар раскрывается поверх эпицентра.
+	local fireball = Instance.new("Part")
+	fireball.Name = "ExplosionFireball"
+	fireball.Shape = Enum.PartType.Ball
+	fireball.Size = Vector3.new(2, 2, 2)
+	fireball.Color = Color3.fromRGB(255, 85, 15)
+	fireball.Material = Enum.Material.Neon
+	fireball.Transparency = 0.18
+	fireball.Anchored = true
+	fireball.CanCollide = false
+	fireball.CanQuery = false
+	fireball.CanTouch = false
+	fireball.CFrame = CFrame.new(position)
+	fireball.Parent = workspace
+	local fireballSize = math.max(12, radius * 2)
+	local fireballTween = TweenService:Create(fireball, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(fireballSize, fireballSize, fireballSize),
+		Transparency = 1,
+	})
+	fireballTween:Play()
+	task.delay(0.5, function()
+		if fireball.Parent then
+			fireball:Destroy()
 		end
 	end)
 
@@ -457,17 +528,6 @@ local function spawnExplosionVisual(position, radius)
 	end)
 
 	-- Плотный тёмный дым и оранжевые искры.
-	local anchor = Instance.new("Part")
-	anchor.Name = "VoxelEffect"
-	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
-	anchor.Transparency = 1
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.CanQuery = false
-	anchor.CanTouch = false
-	anchor.CFrame = CFrame.new(position)
-	anchor.Parent = workspace
-
 	local smoke = Instance.new("ParticleEmitter")
 	smoke.Color = ColorSequence.new(Color3.fromRGB(45, 45, 48), Color3.fromRGB(20, 20, 22))
 	smoke.Size = NumberSequence.new(
@@ -558,12 +618,16 @@ TriggerExplosion = function(position, radius)
 
 	-- Крупные взрывы трясут камеру на расстоянии до 60 studs.
 	local remote = getExplosionRemote()
+	local concussion = getConcussionRemote()
 	local shakeRadius = isMajorExplosion and 60 or 40
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
 		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
 		if root and root:IsA("BasePart") then
 			local distance = (root.Position - position).Magnitude
+			if distance <= 18 then
+				concussion:FireClient(player, position)
+			end
 			if distance <= shakeRadius then
 				local strength = math.clamp(1 - distance / shakeRadius, 0.08, 1)
 				if isMajorExplosion then
@@ -638,6 +702,49 @@ local function isGroundSlamDebris(part)
 		or partName == "voxelscrap"
 		or partName == "voxeldebris"
 		or partName == "debris"
+end
+
+
+local function watchDebrisImpact(part)
+	if not part:IsA("BasePart") or debrisImpactConnections[part] then
+		return
+	end
+	local partName = string.lower(part.Name)
+	local isMarkedDebris = part:GetAttribute("IsDebrisShard")
+		or part.CollisionGroup == "VoxelDust"
+		or partName == "glassshard"
+		or partName == "voxelscrap"
+		or partName == "voxeldebris"
+		or partName == "debris"
+	if not isMarkedDebris then
+		return
+	end
+
+	task.defer(function()
+		if not part.Parent or part.Anchored or part.AssemblyMass < 5 then
+			return
+		end
+
+		local connection = part.Touched:Connect(function()
+			if not part.Parent
+				or part.Anchored
+				or part.AssemblyMass < 5 then
+				return
+			end
+			local now = os.clock()
+			if now < (debrisImpactCooldowns[part] or 0) then
+				return
+			end
+			debrisImpactCooldowns[part] = now + 0.75
+			notifyNearbyConcussion(part.Position, 18)
+		end)
+		debrisImpactConnections[part] = connection
+		part.Destroying:Once(function()
+			connection:Disconnect()
+			debrisImpactConnections[part] = nil
+			debrisImpactCooldowns[part] = nil
+		end)
+	end)
 end
 
 
@@ -1219,6 +1326,45 @@ local function launchRocket(player, origin, direction, targetPosition, quality)
 	rocket.Parent = workspace
 	rocket.AssemblyLinearVelocity = flightDirection * 45
 
+	local trailAttachment = Instance.new("Attachment")
+	trailAttachment.Position = Vector3.new(0, 0.45, 0)
+	trailAttachment.Parent = rocket
+
+	local flameTrail = Instance.new("ParticleEmitter")
+	flameTrail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 130)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 110, 20)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 35, 10)),
+	})
+	flameTrail.Lifetime = NumberRange.new(0.2, 0.45)
+	flameTrail.Rate = 100
+	flameTrail.Speed = NumberRange.new(6, 13)
+	flameTrail.SpreadAngle = Vector2.new(16, 16)
+	flameTrail.EmissionDirection = Enum.NormalId.Top
+	flameTrail.LightEmission = 1
+	flameTrail.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.6),
+		NumberSequenceKeypoint.new(1, 0.05),
+	})
+	flameTrail.Parent = trailAttachment
+
+	local smokeTrail = Instance.new("ParticleEmitter")
+	smokeTrail.Color = ColorSequence.new(Color3.fromRGB(42, 42, 45), Color3.fromRGB(18, 18, 20))
+	smokeTrail.Lifetime = NumberRange.new(0.8, 1.5)
+	smokeTrail.Rate = 110
+	smokeTrail.Speed = NumberRange.new(3, 7)
+	smokeTrail.SpreadAngle = Vector2.new(20, 20)
+	smokeTrail.EmissionDirection = Enum.NormalId.Top
+	smokeTrail.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.8),
+		NumberSequenceKeypoint.new(1, 3.2),
+	})
+	smokeTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.22),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	smokeTrail.Parent = trailAttachment
+
 	-- BodyForce компенсирует workspace.Gravity: при стандартной положительной гравитации сила направлена вверх.
 	local gravityCompensation = Instance.new("BodyForce")
 	gravityCompensation.Force = Vector3.new(0, rocket:GetMass() * workspace.Gravity, 0)
@@ -1491,11 +1637,15 @@ local function startExplosionWatcher()
 	for _, descendant in ipairs(workspace:GetDescendants()) do
 		if descendant:IsA("Explosion") then
 			handleExplosion(descendant)
+		elseif descendant:IsA("BasePart") then
+			watchDebrisImpact(descendant)
 		end
 	end
 	workspace.DescendantAdded:Connect(function(instance)
 		if instance:IsA("Explosion") then
 			handleExplosion(instance)
+		elseif instance:IsA("BasePart") then
+			watchDebrisImpact(instance)
 		end
 	end)
 end
@@ -1503,6 +1653,7 @@ end
 
 function DestructionEngine.setup()
 	getExplosionRemote()
+	getConcussionRemote()
 	startExplosionWatcher()
 	if actionRemote then
 		return

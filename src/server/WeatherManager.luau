@@ -11,9 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 3.75
-local VERTICAL_RAY_LENGTH = 40
-local MAX_VERTICAL_HITS = 64
+local PENETRATION_RADIUS = 4.5
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -225,54 +223,40 @@ local function notifyClients(position)
 end
 
 
-local function penetrateVertically(player, character, initialHit)
-	local currentHit = initialHit
-	local destroyedFloors = 0
+local function penetrateVertically(player, initialHit)
+	local destroyed = 0
 	local lastPosition = initialHit.Position
 
-	for iteration = 1, MAX_VERTICAL_HITS do
-		if not currentHit then
-			break
+	for offsetY = 60, -60, -3 do
+		local point = initialHit.Position + Vector3.new(0, offsetY, 0)
+		local nearbyParts = workspace:GetPartBoundsInRadius(point, PENETRATION_RADIUS)
+		local targetPart = nil
+		for _, part in ipairs(nearbyParts) do
+			if part:IsA("BasePart") and not isProtectedPart(part) then
+				targetPart = part
+				break
+			end
 		end
-		local part = currentHit.Instance
-		local hitPosition = currentHit.Position
-		local hitNormal = currentHit.Normal
-		if not part or not part:IsA("BasePart") or isProtectedPart(part) then
-			break
-		end
-		if iteration > 1 and isFallingDebris(part) then
-			currentHit = nil
-		else
+
+		if targetPart then
 			local broken = DestructionEngine.DestroyAt(
-				hitPosition,
+				point,
 				PENETRATION_RADIUS,
 				"High",
-				part,
+				targetPart,
 				"Lightning",
-				hitNormal,
+				Vector3.new(0, -1, 0),
 				player,
 				false
 			)
-			if broken <= 0 then
-				break
+			if broken > 0 then
+				destroyed += broken
+				lastPosition = point
 			end
-			destroyedFloors += 1
-			lastPosition = hitPosition
-		end
-
-		local origin = hitPosition - Vector3.new(0, 0.45, 0)
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { character }
-		params.IgnoreWater = true
-		local nextHit = workspace:Raycast(origin, Vector3.new(0, -VERTICAL_RAY_LENGTH, 0), params)
-		currentHit = nextHit
-		if not nextHit then
-			break
 		end
 		task.wait(0.02)
 	end
-	return destroyedFloors, lastPosition
+	return destroyed, lastPosition
 end
 
 
@@ -316,7 +300,7 @@ local function strike(player, character, hit)
 	DestructionEngine.PlaySound(targetPosition, "rbxassetid://5801257793", 1, 0.55, 4)
 	DestructionEngine.PlaySound(targetPosition, "rbxassetid://421058925", 0.9, 0.45, 3)
 
-	local _, fireCenter = penetrateVertically(player, character, hit)
+	local _, fireCenter = penetrateVertically(player, hit)
 	spawnLightningFires(character, fireCenter or targetPosition)
 end
 
