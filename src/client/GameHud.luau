@@ -1,5 +1,6 @@
 -- Игровой HUD: компактные подсказки, кнопки окон и шкала топлива джетпака.
 
+local TweenService = game:GetService("TweenService")
 local Theme = require(script.Parent.Theme)
 local AchievementsWindow = require(script.Parent.AchievementsWindow)
 local Crosshair = require(script.Parent.Crosshair)
@@ -20,6 +21,74 @@ function GameHud.create(player)
 	local crosshair = Crosshair.create(playerGui)
 	local handlers = {}
 	local inGame = false
+
+	local damageCash = Instance.new("Frame")
+	damageCash.Name = "DamageCash"
+	damageCash.Position = UDim2.new(0, 16, 0, 58)
+	damageCash.Size = UDim2.fromOffset(196, 36)
+	damageCash.BackgroundColor3 = Theme.Colors.Graphite
+	damageCash.BackgroundTransparency = 0.12
+	damageCash.BorderSizePixel = 0
+	damageCash.ZIndex = 20
+	damageCash.Parent = screenGui
+	Theme.addCorner(damageCash, 7)
+	Theme.addStroke(damageCash, Color3.fromRGB(85, 255, 110), 0.45, 1.5)
+
+	local cashScale = Instance.new("UIScale")
+	cashScale.Scale = 1
+	cashScale.Parent = damageCash
+
+	local damageCashLabel = Instance.new("TextLabel")
+	damageCashLabel.Name = "Amount"
+	damageCashLabel.BackgroundTransparency = 1
+	damageCashLabel.Position = UDim2.fromOffset(10, 0)
+	damageCashLabel.Size = UDim2.new(1, -20, 1, 0)
+	damageCashLabel.Font = Theme.Fonts.Bold
+	damageCashLabel.TextSize = 14
+	damageCashLabel.TextXAlignment = Enum.TextXAlignment.Left
+	damageCashLabel.TextColor3 = Color3.fromRGB(85, 255, 110)
+	damageCashLabel.Text = "УЩЕРБ: $0"
+	damageCashLabel.ZIndex = 22
+	damageCashLabel.Parent = damageCash
+
+	local displayedCash = Instance.new("NumberValue")
+	displayedCash.Value = math.max(0, tonumber(player:GetAttribute("DamageCash")) or 0)
+	damageCashLabel.Text = string.format("УЩЕРБ: $%d", math.floor(displayedCash.Value))
+	displayedCash:GetPropertyChangedSignal("Value"):Connect(function()
+		damageCashLabel.Text = string.format("УЩЕРБ: $%d", math.floor(displayedCash.Value))
+	end)
+
+	local cashTween = nil
+	local cashScaleTween = nil
+	local function updateDamageCash(value)
+		value = math.max(0, tonumber(value) or 0)
+		if cashTween then
+			cashTween:Cancel()
+		end
+		if cashScaleTween then
+			cashScaleTween:Cancel()
+		end
+		cashTween = TweenService:Create(displayedCash, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Value = value,
+		})
+		cashTween:Play()
+
+		cashScaleTween = TweenService:Create(cashScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Scale = 1.12,
+		})
+		cashScaleTween.Completed:Once(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed then
+				cashScaleTween = TweenService:Create(cashScale, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Scale = 1,
+				})
+				cashScaleTween:Play()
+			end
+		end)
+		cashScaleTween:Play()
+	end
+	player:GetAttributeChangedSignal("DamageCash"):Connect(function()
+		updateDamageCash(player:GetAttribute("DamageCash"))
+	end)
 
 	local achievementsWindow = AchievementsWindow.create(screenGui, function()
 		if handlers.onCursor then

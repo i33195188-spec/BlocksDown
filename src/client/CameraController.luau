@@ -104,7 +104,7 @@ local function playConcussionEffect()
 	table.clear(concussionTweens)
 
 	concussionGui.Enabled = true
-	concussionBlur.Size = 18
+	concussionBlur.Size = 20
 	local fadeInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local blurTween = TweenService:Create(concussionBlur, fadeInfo, { Size = 0 })
 	table.insert(concussionTweens, blurTween)
@@ -133,11 +133,7 @@ local function listenForConcussionEvents()
 					if typeof(position) ~= "Vector3" then
 						return
 					end
-					local character = player.Character
-					local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
-					if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= 18 then
-						playConcussionEffect()
-					end
+					playConcussionEffect()
 				end)
 				return
 			end

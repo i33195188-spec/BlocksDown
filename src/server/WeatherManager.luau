@@ -11,7 +11,7 @@ local WeatherManager = {}
 
 local LIGHTNING_RANGE = 120
 local BOLT_HEIGHT = 150
-local PENETRATION_RADIUS = 4.5
+local PENETRATION_RADIUS = 5
 local STRIKE_COOLDOWN = 1
 
 local actionRemote = nil
@@ -238,21 +238,19 @@ local function penetrateVertically(player, initialHit)
 			end
 		end
 
-		if targetPart then
-			local broken = DestructionEngine.DestroyAt(
-				point,
-				PENETRATION_RADIUS,
-				"High",
-				targetPart,
-				"Lightning",
-				Vector3.new(0, -1, 0),
-				player,
-				false
-			)
-			if broken > 0 then
-				destroyed += broken
-				lastPosition = point
-			end
+		local broken = DestructionEngine.DestroyAt(
+			point,
+			PENETRATION_RADIUS,
+			"High",
+			targetPart,
+			"Lightning",
+			Vector3.new(0, -1, 0),
+			player,
+			false
+		)
+		if broken > 0 then
+			destroyed += broken
+			lastPosition = point
 		end
 		task.wait(0.02)
 	end

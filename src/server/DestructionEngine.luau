@@ -312,6 +312,11 @@ local function destroyAt(position, radius, quality, primaryPart, kind, suppressE
 	if player then
 		if broken > 0 then
 			local damage = broken * 100 + math.round(radius * 50)
+			local currentCash = player:GetAttribute("DamageCash")
+			if type(currentCash) ~= "number" then
+				currentCash = 0
+			end
+			player:SetAttribute("DamageCash", currentCash + damage)
 			AchievementManager.record(player, "Voxels", broken)
 			AchievementManager.record(player, "VoxelsSingle", broken)
 			AchievementManager.record(player, "Damage", damage)
@@ -625,7 +630,7 @@ TriggerExplosion = function(position, radius)
 		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head"))
 		if root and root:IsA("BasePart") then
 			local distance = (root.Position - position).Magnitude
-			if distance <= 18 then
+			if distance <= 22 then
 				concussion:FireClient(player, position)
 			end
 			if distance <= shakeRadius then
